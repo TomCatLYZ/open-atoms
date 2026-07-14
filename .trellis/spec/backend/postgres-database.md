@@ -1,0 +1,70 @@
+# Postgres + Drizzle (this project's actual backend stack)
+
+> **Stack correction**: `database.md` in this directory documents Cloudflare Workers + libSQL/Turso (edge SQLite) — that is Trellis' generic starter template, **not** what this project uses. This project (`atoms` MVP, see `.trellis/tasks/07-14-ai-app-builder-mvp/design.md`) runs `apps/web` as a persistent Next.js Node server and `apps/worker` as a persistent BullMQ worker, both connecting directly over TCP to **Supabase Postgres** via `node-postgres` + Drizzle. None of `database.md`'s Cloudflare Workers pitfalls apply here (no subrequest limit, no edge driver variants, no `c.env` wiring) — ignore that file for this project; use this one.
+
+## Connection Pattern
+
+`packages/db/src/client.ts` exports a lazy `getDb()` (not a module-level singleton created at import time), so importing the package never throws when `DATABASE_URL` is unset — the error surfaces only when a query actually runs, with a clear message pointing at the missing env var. Both `apps/web` and `apps/worker` import `getDb()` from `@atoms/db`, never construct their own client.
+
+## Scenario: Unique slug generation on insert
+
+### 1. Scope / Trigger
+Any insert that must generate a unique, human-readable key (e.g., `projects.slug`) from user input where collisions are possible (two users naming a project the same thing). Triggers code-spec depth: DB schema has a `UNIQUE` constraint, and the race is a cross-request concurrency contract, not a single-request detail.
+
+### 2. Signatures
+```ts
+// packages/shared/src/slug.ts
+function slugify(input: string): string
+function generateSlugCandidate(name: string): string
+function withUniqueSuffix(base: string, attempt: number): string
+
+// apps/web/src/lib/projects.ts
+async function createProject(ownerId: string, name: string): Promise<Project>
+function isUniqueViolation(err: unknown): boolean // checks Postgres error code 23505
+```
+
+### 3. Contracts
+- `projects.slug` — `text`, `UNIQUE NOT NULL`, generated server-side, never user-supplied directly.
+- `createProject` retries insert up to a bounded attempt count, appending a suffix (`withUniqueSuffix`) on each collision; exhausting attempts throws (caller surfaces a 500 — this path should be effectively unreachable in practice).
+
+### 4. Validation & Error Matrix
+| Condition | Behavior |
+|---|---|
+| Slug candidate free | Insert succeeds on first attempt |
+| Slug candidate taken (race lost after a pre-check) | Postgres raises `23505 unique_violation` on `INSERT` → caught, retried with suffixed slug |
+| Any other DB error during insert | Re-thrown as-is, not swallowed |
+| Retry attempts exhausted | Throws — surfaces as 500 (bounded, should not happen in normal use) |
+
+### 5. Good/Base/Bad Cases
+- **Good**: insert wrapped in `try/catch`, catch checks the Postgres error `code === "23505"` specifically, retries with a new suffixed candidate.
+- **Base**: single insert, no pre-check at all, relies entirely on catching `23505` — also correct, simpler, but was not the path chosen here (a pre-check `findFirst` is used first to avoid burning suffix attempts in the common no-collision case, then the catch handles the race that slips through).
+- **Bad** (the bug this fixed): `findFirst` pre-check to see if the slug exists, then unconditional `insert` with no `try/catch` — under concurrent requests generating the same base slug, both requests can pass the pre-check before either inserts, and the loser's `INSERT` throws an unhandled `23505`, surfacing as a raw 500 instead of retrying.
+
+### 6. Tests Required
+- Unit: `isUniqueViolation` returns `true` for a Postgres error object with `code: "23505"`, `false` for other codes/error shapes.
+- Integration: two concurrent `createProject` calls with the same `name` against a real Postgres instance both succeed, with distinct slugs (one plain, one suffixed).
+
+### 7. Wrong vs Correct
+
+**Wrong**
+```ts
+const existing = await db.query.projects.findFirst({ where: eq(projects.slug, slug) });
+if (!existing) {
+  // Another request can insert the same slug between the check above and this insert.
+  return db.insert(projects).values({ slug, ownerId, name }).returning();
+}
+// ...retry with suffix
+```
+
+**Correct**
+```ts
+try {
+  return await db.insert(projects).values({ slug, ownerId, name }).returning();
+} catch (err) {
+  if (isUniqueViolation(err)) {
+    // fall through to suffix-retry loop
+  } else {
+    throw err;
+  }
+}
+```
