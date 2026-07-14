@@ -1,0 +1,25 @@
+{
+  "name": "atoms",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @atoms/web dev",
+    "build": "pnpm -r --if-present run build",
+    "lint": "pnpm -r --if-present run lint",
+    "typecheck": "pnpm -r --if-present run typecheck",
+    "db:generate": "pnpm --filter @atoms/db generate",
+    "db:migrate": "pnpm --filter @atoms/db migrate"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "eslint": "9.39.5",
+    "globals": "17.7.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.64.0"
+  },
+  "packageManager": "pnpm@11.9.0"
+}

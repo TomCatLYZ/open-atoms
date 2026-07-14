@@ -1,0 +1,32 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+allowBuilds:
+  esbuild: true
+  sharp: true
+  unrs-resolver: true
+
+minimumReleaseAgeExclude:
+  - '@typescript-eslint/eslint-plugin@8.64.0'
+  - '@typescript-eslint/parser@8.64.0'
+  - '@typescript-eslint/project-service@8.64.0'
+  - '@typescript-eslint/scope-manager@8.64.0'
+  - '@typescript-eslint/tsconfig-utils@8.64.0'
+  - '@typescript-eslint/type-utils@8.64.0'
+  - '@typescript-eslint/types@8.64.0'
+  - '@typescript-eslint/typescript-estree@8.64.0'
+  - '@typescript-eslint/utils@8.64.0'
+  - '@typescript-eslint/visitor-keys@8.64.0'
+  - typescript-eslint@8.64.0
+  - '@supabase/auth-js@2.110.5'
+  - '@supabase/functions-js@2.110.5'
+  - '@supabase/postgrest-js@2.110.5'
+  - '@supabase/realtime-js@2.110.5'
+  - '@supabase/ssr@0.12.2'
+  - '@supabase/storage-js@2.110.5'
+  - '@supabase/supabase-js@2.110.5'
+
+onlyBuiltDependencies:
+  - sharp
+  - unrs-resolver

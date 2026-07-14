@@ -1,0 +1,20 @@
+{
+  "name": "@atoms/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "echo \"@atoms/worker: not implemented yet (see M3 in .trellis/tasks/07-14-ai-app-builder-mvp/implement.md)\" && exit 1",
+    "lint": "eslint src",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@atoms/db": "workspace:*",
+    "@atoms/sandbox": "workspace:*",
+    "@atoms/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.1",
+    "typescript": "5.9.3"
+  }
+}
