@@ -35,13 +35,13 @@
 - [ ] 模板 base path 注入与验证(子路径下资源无 404、路由可刷新)
 - [ ] 发布状态 UI(未发布/发布中/已发布/失败 + 访问链接)
 
-### M6 收尾验证
-- [ ] docker-compose.yml:web + worker + redis 三服务编排(生产模式)
-- [ ] 本机安装 cloudflared,创建 Tunnel,绑定平台域名(阶段一部署,见 design.md Rollout)
-- [ ] E2E 脚本:注册→建项目→"做一个待办事项应用"→预览可交互→"改深色主题"→发布→公网可访问(经 Cloudflare Tunnel 域名验证)
+### M6 收尾验证(本次会话范围:本地验证,域名/Cloudflare/云主机不执行,见 design.md「本次会话的执行范围」)
+- [ ] docker-compose.prod.yml:web + worker + redis 三服务编排(生产模式,对照 design.md 阶段二 Runbook 编写,本次不实际连接远程主机执行部署)
+- [ ] E2E 脚本:注册→建项目→"做一个待办事项应用"→预览可交互→"改深色主题"→发布→**本机 `http://localhost:3000/apps/{slug}/` 可访问**(不经 Cloudflare/域名)
 - [ ] MODEL_PROVIDER=deepseek 全流程回归
-- [ ] README:本地启动步骤 + 环境变量清单 + 部署步骤(docker-compose + cloudflared Tunnel;腾讯云香港区迁移步骤单独记录备用)
+- [ ] README:本地启动步骤 + 环境变量清单;部署章节记录 design.md 阶段二 Runbook 链接,标注为"待执行,需要用户提供域名/云主机后手动跑通"
 - [ ] lint / typecheck 全绿
+- [ ] **后续待办(不阻塞本次任务完成)**:购买/申请域名(eu.org 或促销域名二选一,见 design.md)→ 按 Runbook 部署到腾讯云香港区 → cloudflared 具名 Tunnel 绑定域名 → 验证 SSE 在公网可用
 
 ## Validation
 

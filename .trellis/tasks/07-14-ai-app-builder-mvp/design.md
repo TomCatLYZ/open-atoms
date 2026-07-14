@@ -135,11 +135,30 @@ Supabase + E2B
 - 选腾讯云(而非 Oracle/GCP 海外免费机)是为了和后期 **CubeSandbox 自建**(design.md D3,腾讯云开源、E2B 协议兼容)保持同一云厂商生态。
 - 选香港区而非大陆区是为了规避 ICP 备案(大陆节点 + 自有域名对外必须先完成备案,15-20 个工作日,审核期间不得上线)。
 - 迁移成本低:数据层(Supabase)和沙箱层(E2B)与主机解耦,迁移只需在新主机上重新 `docker-compose up`,不涉及数据丢失,只需切换 Cloudflare Tunnel 的出口目标或改回传统 DNS A 记录。
+- **域名获取(2026-07-15 补充调研,执行时二选一)**:
+  1. 免费:申请 [eu.org](https://nic.eu.org/)(永久免费,人工审核,拿到后设置 NS 记录委托给 Cloudflare 分配的两个 NS,变成真正的 Cloudflare Zone,支持具名 Tunnel 全部功能含 SSE)。缺点是审核不是即时的。
+  2. 近乎免费:促销价新顶级域名(如 `.xyz`/`.top` 首年常见 $1-3),当天可用,零等待。
+  - 两者都需要人工在 Cloudflare/域名注册商控制台完成购买/申请与支付,AI 不能代为操作(需要真实身份信息或支付方式)。
+- Quick Tunnel(`trycloudflare.com`)不适合作为阶段二方案:不支持 SSE、200 并发上限,官方定位仅为"5 分钟演示",与本项目核心的对话流式体验(D1/D4 依赖 SSE)冲突。
+
+### 阶段二部署 Runbook(执行时照此操作,当前会话不执行)
+
+1. **主机准备**:腾讯云控制台申请香港区轻量应用服务器免费试用(个人新用户 1 个月,2核2G/3M带宽/200GB月流量),系统选 Ubuntu 22.04+,装 Docker + Docker Compose v2。
+2. **域名接入**:按上面"域名获取"任一方案拿到域名后,在 Cloudflare 加为 Zone(改 NS 或直接在 Cloudflare 购买则自动是 Zone)。
+3. **代码部署**:`git clone` 本仓库到主机,复制 `.env.example` 为 `.env` 并填入生产凭据(Supabase/E2B/DeepSeek,与本地开发环境凭据分离,不要复用同一 Supabase 项目——建议为阶段二单独建一个 Supabase 项目,或至少确认迁移已在生产项目上跑过)。
+4. **启动服务**:`docker-compose -f docker-compose.prod.yml up -d`(见 M6 产出的 compose 文件)。
+5. **DNS + Tunnel**:主机上 `cloudflared tunnel login` → `cloudflared tunnel create atoms-prod` → `cloudflared tunnel route dns atoms-prod <domain>` → 配置 `ingress` 指向本机 `apps/web` 监听端口 → `cloudflared service install` 常驻。
+6. **验证**:公网域名访问登录/建项目/对话生成/预览/发布全流程,确认 SSE 正常(浏览器 Network 面板看 `/api/runs/*/events` 是 `eventsource` 类型且持续接收)。
+7. **回滚**:任何阶段失败,`docker-compose down`,本机(阶段一)方案不受影响,可继续用本机验证。
 
 ### 通用
 
 - 发布产物按 version 存储,不可变;应用回滚 = deployment 指针切回旧 version。
 - 风险项:E2B/模型 API 成本失控 → agent_runs 记账 + 单 run 最大步数/超时硬限制(默认 50 步 / 10 分钟)。
+
+### 本次会话的执行范围(2026-07-15)
+
+用户明确要求:本次会话只做**本地验证**(`localhost`),不购买域名、不配置 Cloudflare Tunnel、不部署到腾讯云。M6 的 docker-compose 产物按"阶段二可执行"标准准备(即写好、可直接照 Runbook 部署),但不实际连接远程主机执行部署动作。域名/Tunnel/云主机的实际执行是明确的后续步骤,需要用户本人操作购买/申请(身份信息、支付方式)。
 
 ## 已确认选型(2026-07-14)
 
