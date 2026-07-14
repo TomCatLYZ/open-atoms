@@ -1,28 +1,18 @@
 /**
- * @atoms/sandbox - E2B protocol sandbox adapter (placeholder).
+ * @atoms/sandbox - E2B protocol sandbox adapter.
  *
- * This package will wrap the E2B SDK to provide create/resume/exec/
- * readFile/writeFile/exposePort/destroy operations for agent runs, with the
- * base URL swappable to point at a self-hosted CubeSandbox deployment.
+ * Wraps the `e2b` SDK to provide create/resume/exec/readFile/writeFile/
+ * exposePort/destroy operations for agent runs (implement.md M2), plus
+ * project snapshot persistence against object storage and a custom
+ * pre-warmed sandbox template.
  *
- * Not implemented yet - scheduled for milestone M2 in
- * `.trellis/tasks/07-14-ai-app-builder-mvp/implement.md`.
+ * The base URL is swappable (`E2B_BASE_URL`, see `config.ts`) to point this
+ * whole package at a self-hosted E2B-protocol-compatible deployment such as
+ * CubeSandbox (design.md D3), without any other code changes.
  */
 
-export type SandboxConfig = {
-  apiKey: string;
-  baseUrl?: string;
-};
-
-export function createSandboxConfig(): SandboxConfig {
-  const apiKey = process.env.E2B_API_KEY;
-  if (!apiKey) {
-    throw new Error(
-      "E2B_API_KEY is not set. @atoms/sandbox adapter is not implemented yet (see M2).",
-    );
-  }
-  return {
-    apiKey,
-    baseUrl: process.env.E2B_BASE_URL,
-  };
-}
+export * from "./config";
+export * from "./client";
+export * from "./storage";
+export * from "./snapshot";
+export * from "./template";

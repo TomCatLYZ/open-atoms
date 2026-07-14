@@ -9,12 +9,19 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "lint": "eslint src",
+    "lint": "eslint src scripts",
     "typecheck": "tsc --noEmit",
-    "smoke": "echo \"@atoms/sandbox: smoke script not implemented yet (see M2 in .trellis/tasks/07-14-ai-app-builder-mvp/implement.md)\" && exit 1"
+    "smoke": "tsx scripts/smoke.ts",
+    "build-template": "tsx scripts/build-template.ts"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.110.5",
+    "e2b": "2.33.0"
   },
   "devDependencies": {
     "@types/node": "22.20.1",
+    "dotenv": "17.4.2",
+    "tsx": "4.23.1",
     "typescript": "5.9.3"
   }
 }

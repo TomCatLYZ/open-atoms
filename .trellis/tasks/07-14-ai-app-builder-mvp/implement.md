@@ -12,10 +12,53 @@
 - [ ] 项目 CRUD API + 项目列表页(slug 生成与唯一性)
 
 ### M2 沙箱适配层
-- [ ] packages/sandbox:基于 E2B SDK 封装 create/resume/exec/readFile/writeFile/exposePort/destroy
-- [ ] 沙箱模板:node20 + pnpm + 预装模板依赖(加速冷启动)
-- [ ] 快照持久化:打包上传/下载解包 项目 tarball ↔ 对象存储
-- [ ] 冒烟脚本:创建沙箱 → 解包模板 → pnpm dev → 拿到预览 URL → 销毁
+- [x] packages/sandbox:基于 E2B SDK 封装 create/resume/exec/readFile/writeFile/exposePort/destroy
+- [x] 沙箱模板:node20 + pnpm + 预装模板依赖(加速冷启动)
+- [x] 快照持久化:打包上传/下载解包 项目 tarball ↔ 对象存储
+- [x] 冒烟脚本:创建沙箱 → 解包模板 → pnpm dev → 拿到预览 URL → 销毁
+
+**M2 完成记录(2026-07-14/15)**:
+- 已用 `Template()` JS API(非 Dockerfile + E2B CLI)远程构建自定义模板
+  `atoms-vite-react-node20-pnpm`(node20 + 全局 pnpm@10.34.5 + 预热
+  `templates/vite-react` 依赖到 pnpm store),构建脚本:
+  `pnpm --filter @atoms/sandbox build-template`。
+- 冒烟脚本 `pnpm --filter @atoms/sandbox smoke` 已跑通核心链路(创建沙箱 →
+  seed 模板 → pnpm install → pnpm dev → 预览 URL 200 可访问 → 销毁),真实
+  调用过 E2B API 验证通过。
+- 顺带修了 `templates/vite-react/vite.config.ts`:Vite 默认 host 校验会把
+  E2B 代理转发的动态 Host header 拒绝为 403,加了
+  `server.allowedHosts: true`(沙箱本身已是隔离边界,可安全放开)。
+- **已解决(2026-07-15,check agent)**:`snapshots`(私有)与 `deployments`
+  (公开)两个 Supabase Storage bucket 已在控制台创建完毕。重跑
+  `pnpm --filter @atoms/sandbox smoke`,五个阶段(bucket 配置检查 → seed
+  模板 → pnpm install → pnpm dev + 预览 URL → 快照 capture/restore 往返)
+  全部 PASS,快照上传/下载链路端到端验证通过。冒烟脚本产生的
+  `smoke-test-*` 测试快照对象已清理。
+- **已修复(2026-07-15,check agent)**:重跑冒烟脚本时发现真实 bug ——
+  `client.ts` 的 `writeFileToSandbox` 在向沙箱内**已存在**的路径写入时,
+  `e2b` SDK 的 `files.write` 会稳定报错
+  `500: error opening file: open <path>: permission denied`(用一次性调试
+  脚本隔离复现:同一路径下 `files.write` 两次,首次 OK、第二次必错,
+  `rm -f` 后再写又 OK;与 owner/权限位无关,uid/权限在两次写入前后完全
+  相同)。`snapshot.ts` 的 `seedSandboxDirectory` / `restoreSnapshotIntoSandbox`
+  都复用同一个固定的沙箱内 scratch 路径
+  (`/tmp/atoms-snapshot.tar.gz`)写入 tarball,原本首次 seed 会成功,但
+  同一沙箱内第二次写入(capture→restore 往返、或后续 M3 worker 在同一
+  沙箱内重新 seed)必然会踩到这个坑。修复:新增
+  `writeFileToSandboxOverwriting` 辅助函数,写入前先 `rm -f` 目标路径,
+  `seedSandboxDirectory`/`restoreSnapshotIntoSandbox` 均改用它。顺带把
+  `client.ts` 的 exec/read/write 都显式传入 `user: "user"`
+  (`DEFAULT_SANDBOX_USER`,见 `config.ts`),避免依赖 SDK/envd 对
+  “未指定 user” 的隐式解析(现象排查过程中怀疑过是这个隐式解析不一致导致,
+  最终定位到真正原因是上面的“覆盖已存在文件”问题,但显式传 user 仍是更
+  确定的做法,一并保留)。修复后重跑冒烟脚本,快照 capture+restore 往返
+  稳定 PASS。
+- pnpm 版本坑记录:corepack `prepare pnpm@X --activate` 在模板构建环境里
+  不能可靠钉住版本(实测被重新解析成需要 Node>=22.13 的 pnpm 11.13,与
+  node20 镜像冲突);改用 `npm install -g pnpm@10.34.5`(以 root 执行)可靠
+  钉版本。`Template.copy()` 在目标目录不存在时会以 root 创建它,需先
+  `makeDir(dest, { user: "user" })` 再 `copy`,否则后续以 user 身份
+  `pnpm install` 会因目录属主是 root 而 EACCES。
 
 ### M3 Agent Worker
 - [ ] BullMQ 队列 + worker 进程骨架;run 状态机(queued→running→done/failed/cancelled)

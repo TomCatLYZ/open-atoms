@@ -14,5 +14,12 @@ export default defineConfig({
   server: {
     host: true,
     port: 3000,
+    // The dev server is reached through the sandbox provider's public proxy
+    // (E2B / CubeSandbox), which forwards a dynamic per-sandbox hostname as
+    // the `Host` header -- never `localhost`. Vite's default host-check
+    // would otherwise reject that request with a 403 (see packages/sandbox
+    // M2 smoke test). The sandbox itself is the isolation boundary here, so
+    // disabling the check is safe.
+    allowedHosts: true,
   },
 });

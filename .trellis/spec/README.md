@@ -40,6 +40,12 @@ Cross-cutting concerns:
 - [TypeScript Conventions](./shared/typescript.md)
 - [Timestamp](./shared/timestamp.md)
 
+### [Sandbox (E2B)](./sandbox/index.md)
+
+Project-specific (not part of the Cloudflare Workers template below) — `atoms` MVP's `packages/sandbox` conventions:
+
+- [E2B Operations](./sandbox/e2b-operations.md)
+
 ### [Guides](./guides/index.md)
 
 Development thinking guides and design patterns:
