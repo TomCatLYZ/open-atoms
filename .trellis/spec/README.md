@@ -46,6 +46,12 @@ Project-specific (not part of the Cloudflare Workers template below) — `atoms`
 
 - [E2B Operations](./sandbox/e2b-operations.md)
 
+### [Agent Worker (Claude Agent SDK)](./agent-worker/index.md)
+
+Project-specific — `atoms` MVP's `apps/worker` Claude Agent SDK session conventions (model-provider swapping, `AskUserQuestion` pause/resume):
+
+- [Claude Agent SDK](./agent-worker/claude-agent-sdk.md)
+
 ### [Guides](./guides/index.md)
 
 Development thinking guides and design patterns:
