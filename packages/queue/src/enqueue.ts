@@ -50,7 +50,7 @@ export type CreateAndEnqueueAgentRunOptions = {
 export async function createAndEnqueueAgentRun(options: CreateAndEnqueueAgentRunOptions): Promise<AgentRun> {
   const db = getDb();
   const provider = options.provider ?? resolveModelProvider();
-  const model = options.model ?? resolveModelName();
+  const model = options.model ?? resolveModelName(provider);
 
   const [run] = await db
     .insert(agentRuns)

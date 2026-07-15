@@ -10,6 +10,7 @@ export type MessageRole = "user" | "assistant" | "system";
 export type AgentRunStatus =
   | "queued"
   | "running"
+  | "waiting_for_input"
   | "done"
   | "failed"
   | "cancelled";
@@ -18,6 +19,8 @@ export type RunEventType =
   | "thought"
   | "tool_use"
   | "tool_result"
+  | "ask_user_question"
+  | "ask_user_answer"
   | "error"
   | "done";
 
@@ -27,4 +30,4 @@ export type DeploymentStatus =
   | "published"
   | "failed";
 
-export type ModelProvider = "anthropic" | "deepseek";
+export type ModelProvider = "anthropic" | "deepseek" | "newapi";

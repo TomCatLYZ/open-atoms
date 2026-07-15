@@ -8,9 +8,22 @@
  */
 import type { ModelProvider } from "@atoms/shared";
 
-/** Default per-run hard limits (design.md Rollout: "单 run 最大步数/超时硬限制"). */
-export const DEFAULT_MAX_TURNS = 50;
-export const DEFAULT_RUN_TIMEOUT_MS = 10 * 60 * 1000;
+/**
+ * Default per-run hard limits (design.md Rollout: "单 run 最大步数/超时硬限制").
+ *
+ * These are *ceilings*, not targets (design.md R2, 2026-07-15): a simple
+ * request still finishes in a handful of turns/minutes regardless of how high
+ * the ceiling is, so raising it costs nothing for the common case. It only
+ * matters for genuinely Moderate/Complex requests (see `systemPrompt.ts`'s
+ * self-classification section), which now write SPEC.md/PLAN.md/TASKS.md and
+ * then execute the checklist -- all within the same run -- and need enough
+ * headroom to do that specify-plan-tasks-execute sequence without hitting the
+ * old, lower limits partway through. Raised 50 -> 80 turns and 10min -> 20min
+ * accordingly; env overrides (`AGENT_MAX_TURNS`/`AGENT_RUN_TIMEOUT_MS`) still
+ * take precedence over these defaults either way.
+ */
+export const DEFAULT_MAX_TURNS = 80;
+export const DEFAULT_RUN_TIMEOUT_MS = 20 * 60 * 1000;
 
 function parsePositiveInt(raw: string | undefined): number | undefined {
   if (!raw) {
@@ -32,10 +45,10 @@ export function resolveRunTimeoutMs(): number {
 
 /** Validates a raw string (e.g. the `agent_runs.provider` text column) as a `ModelProvider`. */
 export function parseModelProvider(value: string): ModelProvider {
-  if (value === "anthropic" || value === "deepseek") {
+  if (value === "anthropic" || value === "deepseek" || value === "newapi") {
     return value;
   }
-  throw new Error(`Invalid model provider "${value}" (expected "anthropic" or "deepseek").`);
+  throw new Error(`Invalid model provider "${value}" (expected "anthropic", "deepseek", or "newapi").`);
 }
 
 /** Environment variables to pass as the Claude Agent SDK subprocess's entire env. */
@@ -56,6 +69,14 @@ export type ProviderEnv = Record<string, string | undefined>;
  * the PRD's confirmed decision (2026-07-14): it carries the bearer token to
  * the Anthropic-compatible endpoint without tripping the CLI's
  * official-Anthropic-key format validation that `ANTHROPIC_API_KEY` applies.
+ *
+ * `newapi` (2026-07-15, experimental) follows the exact same pattern for a
+ * user-supplied NewAPI gateway (e.g. ai-hub.best): GPT models routed through
+ * that gateway's `/v1/messages` (Anthropic-protocol) endpoint have been
+ * manually verified for single-turn text + a single tool_use call only --
+ * multi-turn tool use, parallel tool calls, prompt caching, and streaming
+ * events over a full agent run are unverified (see
+ * `research/newapi-provider.md`). Not a production-grade provider.
  */
 export function resolveProviderEnv(provider: ModelProvider): ProviderEnv {
   const env: ProviderEnv = { ...process.env };
@@ -74,6 +95,18 @@ export function resolveProviderEnv(provider: ModelProvider): ProviderEnv {
       );
     }
     env.ANTHROPIC_BASE_URL = "https://api.deepseek.com/anthropic";
+    env.ANTHROPIC_AUTH_TOKEN = apiKey;
+    return env;
+  }
+
+  if (provider === "newapi") {
+    const apiKey = process.env.NEWAPI_API_KEY;
+    if (!apiKey) {
+      throw new Error(
+        "NEWAPI_API_KEY is not set. Copy .env.example to .env and configure a NewAPI gateway API key before running @atoms/worker with MODEL_PROVIDER=newapi.",
+      );
+    }
+    env.ANTHROPIC_BASE_URL = process.env.NEWAPI_BASE_URL?.trim() || "https://ai-hub.best";
     env.ANTHROPIC_AUTH_TOKEN = apiKey;
     return env;
   }

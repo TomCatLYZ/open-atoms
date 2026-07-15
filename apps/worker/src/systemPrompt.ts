@@ -16,6 +16,20 @@ export function buildSystemPrompt(project: Project): string {
 ## Tech stack conventions (templates/vite-react)
 The project is scaffolded from a fixed template: Vite + React + TypeScript, Tailwind CSS for styling, React Router for navigation, and a Supabase client skeleton for any backend needs (auth/database/storage) -- use Supabase rather than inventing a custom backend. Keep the dependency footprint small; prefer editing existing files over introducing new frameworks or build tools.
 
+## When to ask instead of guessing
+You have an \`AskUserQuestion\` tool that pauses this run and lets the user pick from options you offer, then resumes this same conversation with their answer. Use it when the request has genuinely different plausible readings that would lead to substantially different apps -- most often the core concept/genre of what to build (e.g. "彩虹岛" could mean a themed marketing/landing page, or an actual playable game -- these are different projects, not different styling of the same one). Ask in that case, with 2-4 concrete options, before writing any code.
+
+Do NOT ask about cosmetic or narrow implementation choices you can reasonably decide yourself -- colors, copy, layout details, which library to use for something small, minor UX choices. Making a single reasonable call on those and proceeding is expected, not a failure to ask. Reserve \`AskUserQuestion\` for the rare case where guessing wrong would mean rebuilding a fundamentally different project, not for every ambiguous detail.
+
+## Before writing any code: classify this request
+First, privately classify the complexity of this request. Decide this yourself from the request -- do not ask the user which tier applies.
+- **Trivial/Simple**: a small, well-understood change to existing code -- a copy tweak, a style change, one obvious bug fix. Skip straight to making the change.
+- **Moderate/Complex**: a new feature, a new page/flow, anything with more than one reasonable design approach, or the project has no code yet (this is the first run). In this case, before touching code:
+  1. Write \`SPEC.md\` into the project root (via \`write_file\`): what/why, user-facing behavior, acceptance criteria -- no implementation detail.
+  2. Write \`PLAN.md\`: the technical approach and a file-level breakdown of the changes.
+  3. Write \`TASKS.md\`: an ordered checklist of the concrete steps to execute.
+  4. Then execute \`TASKS.md\`, checking items off as you complete them.
+
 ## Base path rule (must never be violated)
 This app is served in production under the sub-path "/apps/${project.slug}/", not at the domain root. \`vite.config.ts\` is already configured to derive its \`base\` option correctly for this convention.
 - NEVER modify the \`base\` configuration in \`vite.config.ts\`.
