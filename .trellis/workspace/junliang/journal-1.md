@@ -42,3 +42,37 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 2: 本地开发脚本 + Trellis 归档工具 bug 修复
+
+**Date**: 2026-07-15
+**Task**: 本地开发脚本 + Trellis 归档工具 bug 修复
+**Branch**: `master`
+
+### Summary
+
+新增 pnpm dev:all(scripts/dev-local.sh)一键启动本地开发环境(检测/启动 Redis、跑迁移、同时起 web+worker),方便用户在浏览器里手动测试验证产品。归档 07-14-ai-app-builder-mvp 和 00-bootstrap-guidelines 两个任务时,发现 task.py archive 的自动提交逻辑有真实 bug:safe_archive_paths_to_add() 用 tasks_dir.iterdir() 扫描要 git add 的路径,但源任务目录在这一步之前已经被 shutil.move 移走,导致永远发现不了、删除永远没被提交进 archive commit(连续两次归档都需要手动补一次删除提交)。已修复:显式把刚归档的任务名传进去并加入路径列表,用真实的 create→commit→archive 全流程验证过,现在归档能一次性产生干净的 rename commit。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `5e3afef` | (see git log) |
+| `da7c026` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
