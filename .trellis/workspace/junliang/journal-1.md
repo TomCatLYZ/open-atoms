@@ -76,3 +76,36 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 3: Claude Code and Trellis workflow tooling
+
+**Date**: 2026-07-15
+**Task**: Claude Code and Trellis workflow tooling
+**Branch**: `master`
+
+### Summary
+
+Tracked project-level Claude Code and Trellis workflow tooling, including agent definitions, hooks, commands, skills, and repository instructions.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `d38062e` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
