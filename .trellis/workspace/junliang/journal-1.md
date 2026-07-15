@@ -109,3 +109,36 @@ Tracked project-level Claude Code and Trellis workflow tooling, including agent 
 ### Next Steps
 
 - None - task complete
+
+
+## Session 4: SSE 流式思考展示优化
+
+**Date**: 2026-07-15
+**Task**: SSE 流式思考展示优化
+**Branch**: `master`
+
+### Summary
+
+把 workbench 聊天面板的 SSE 事件展示从纯文本平铺日志，改造成可折叠的分组步骤时间线（thought markdown 渲染、tool_use/tool_result 配对成图标工具卡片、error 高亮），历史消息支持懒加载回看步骤轨迹（新增只读 API，复用现有 run_events/agent_runs.trigger_message_id，未改 DB schema），代码查看接入 Shiki 语法高亮，并引入仓库首个 Vitest+Testing Library 单测基建。过程中：用真实触发的 agent run 手动验证了 SSE 断线重连回归（Last-Event-ID 续传无缝）；trellis-check 复查发现并修复了 live 时间线重复渲染、Shiki 全量打包两个问题；本地浏览器走查中发现并修复了 workbench 布局缺 min-h-0 导致整页被顶飞、历史消息在 run 完成后刷新页面时间线消失两个真实 bug。另修正了 frontend spec 里过时/对不上号的技术栈描述（新增 nextjs-app-router.md 记录 apps/web 实际栈：Next.js App Router、shadcn 基于 Base UI 而非 Radix、Shiki 细粒度 bundle 用法、事件配对的并发风险假设）。
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `cd4a693` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
