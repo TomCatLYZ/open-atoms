@@ -1,18 +1,20 @@
 /**
- * Producer side of the agent-run queue (implement.md M3). Inserts the
- * `agent_runs` row (status="queued") and enqueues the BullMQ job in one
- * call, so the database row (not the job payload) is always the durable
- * record of a run's existence -- see `AgentRunJobData`'s doc comment in
- * `@atoms/shared`.
+ * Producer side of the agent-run queue (implement.md M3, moved here from
+ * `apps/worker` in M4 so `apps/web` can call it directly -- see
+ * `redis.ts`'s doc comment for why). Inserts the `agent_runs` row
+ * (status="queued") and enqueues the BullMQ job in one call, so the
+ * database row (not the job payload) is always the durable record of a
+ * run's existence -- see `AgentRunJobData`'s doc comment in `@atoms/shared`.
  *
- * `apps/web` (M4) is expected to call `createAndEnqueueAgentRun` whenever a
- * user sends a chat message that should trigger a run.
+ * Both `apps/worker`'s smoke test and `apps/web`'s "send message" API route
+ * (M4) call `createAndEnqueueAgentRun` whenever a chat message should
+ * trigger a run.
  */
 import { Queue } from "bullmq";
 import { agentRuns, getDb, type AgentRun } from "@atoms/db";
 import { AGENT_RUN_QUEUE_NAME, type AgentRunJobData, type ModelProvider } from "@atoms/shared";
 
-import { resolveModelName, resolveModelProvider } from "./config";
+import { resolveModelName, resolveModelProvider } from "./modelDefaults";
 import { createBullMqConnection } from "./redis";
 
 let cachedQueue: Queue<AgentRunJobData> | undefined;

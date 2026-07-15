@@ -1,8 +1,8 @@
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getProjectBySlugForOwner } from "@/lib/projects";
-import { ChatPanel } from "@/modules/workbench/components/chat-panel";
-import { WorkbenchView } from "@/modules/workbench/components/workbench-view";
+import { getLatestAgentRunForProject, listMessagesForProject } from "@/lib/workbench";
+import { WorkbenchShell } from "@/modules/workbench/components/workbench-shell";
 
 type ProjectWorkbenchPageProps = {
   params: Promise<{ slug: string }>;
@@ -26,10 +26,16 @@ export default async function ProjectWorkbenchPage({
     notFound();
   }
 
+  const [initialMessages, initialRun] = await Promise.all([
+    listMessagesForProject(project.id),
+    getLatestAgentRunForProject(project.id),
+  ]);
+
   return (
-    <div className="grid flex-1 grid-cols-1 divide-x md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
-      <ChatPanel project={project} />
-      <WorkbenchView project={project} />
-    </div>
+    <WorkbenchShell
+      project={project}
+      initialMessages={initialMessages}
+      initialRun={initialRun}
+    />
   );
 }

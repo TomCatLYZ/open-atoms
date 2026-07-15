@@ -3,8 +3,23 @@
 ## Design Recap
 
 - `config.ts` resolves E2B connection (`E2B_API_KEY`, `E2B_BASE_URL` → SDK `domain` override) — this is the **only** place a sandbox endpoint env var is read. Any future CubeSandbox migration (design.md D3) changes only this file.
-- `client.ts` wraps the `e2b` SDK's sandbox lifecycle (`create`/`resume`/`exec`/`readFile`/`writeFile`/`exposePort`/`destroy`). Sandboxes are always ephemeral; the Supabase Storage `snapshots` bucket tarball is the sole authoritative project state (`snapshot.ts` + `storage.ts`).
+- `client.ts` wraps the `e2b` SDK's sandbox lifecycle (`create`/`resume`/`exec`/`readFile`/`writeFile`/`exposePort`/`destroy`). The Supabase Storage `snapshots` bucket tarball is the sole authoritative project state (`snapshot.ts` + `storage.ts`) — a sandbox can always be destroyed and reconstructed from it.
 - Custom template (`atoms-vite-react-node20-pnpm`) is built via the `e2b` SDK's JS-native `Template` builder (`template.ts`), not a Dockerfile + E2B CLI — no local Docker required to (re)build it: `pnpm --filter @atoms/sandbox build-template`.
+
+## Sandbox lifecycle is project-scoped, not per-run (`apps/worker/src/sandboxLifecycle.ts`)
+
+**Do not destroy a sandbox at the end of every agent run.** An earlier version of `processRun.ts` did exactly that (unconditional `destroySandbox` in `finally`), which contradicted design.md D3 ("create/resume on demand, destroy on idle timeout") and broke two prd.md acceptance criteria: the preview must stay interactive after generation finishes, and a follow-up message must incrementally edit the same running project, not rebuild it. The bug was invisible to a single-run smoke test — it only showed up when checking the preview *after* the run had completed.
+
+- `projects.active_sandbox_id` / `projects.sandbox_last_used_at` track which sandbox (if any) currently backs a project.
+- `processAgentRun` calls `tryResumeProjectSandbox` first; only falls back to creating a fresh sandbox + restoring the latest snapshot when there's no tracked sandbox or the resume fails (sandbox expired/evicted).
+- `active_sandbox_id` is persisted **immediately** after a sandbox is created/resumed (before the agent does any work) — not just at the end of the run — so a crash mid-run doesn't orphan a sandbox that never gets tracked (and therefore never cleaned up).
+- `previewUrl` carries forward from the project's most recent run that actually had one, and is only reset to `null` when a genuinely fresh sandbox was created — otherwise a run where the agent reuses an already-running dev server (no new `expose_port` call) would incorrectly blank out a still-working preview.
+- `cleanupIdleProjectSandboxes()` (default 30 min idle timeout, `SANDBOX_IDLE_TIMEOUT_MS` override) runs best-effort at the top of every `processAgentRun` call rather than as a separate cron/scheduler process — simple, and sufficient given run frequency is the only thing driving sandbox churn in this MVP.
+- Any code/prompt text that asserts "the sandbox is destroyed after every run" is stale — grep for it (`tools.ts`, `systemPrompt.ts` were both found and fixed) before trusting comments over this file.
+
+### Related gotcha: transient infra errors before the run's own try/catch
+
+If something throws *before* `processAgentRun`'s internal try/catch is entered (e.g. a transient Postgres pooler connect-timeout on the very first query), the run is left stuck in `queued`/`running` forever — BullMQ won't retry by design (`attempts: 1`, see M3 notes), and nothing else marks it failed. `runWorker.ts` has a `worker.on("failed")` safety net that marks the run `failed` if and only if it isn't already in a terminal state — don't remove this thinking it's redundant with the in-function try/catch; it covers a different failure window.
 
 ## Scenario: Writing to a path that may already exist in a sandbox
 

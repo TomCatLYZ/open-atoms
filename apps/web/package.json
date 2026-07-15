@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "@atoms/db": "workspace:*",
+    "@atoms/queue": "workspace:*",
+    "@atoms/sandbox": "workspace:*",
     "@atoms/shared": "workspace:*",
     "@base-ui/react": "^1.6.0",
     "@supabase/ssr": "0.12.2",

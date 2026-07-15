@@ -34,7 +34,7 @@ const {
   readFileFromSandbox,
   restoreSnapshotIntoSandbox,
 } = await import("@atoms/sandbox");
-const { createAndEnqueueAgentRun } = await import("../src/enqueue");
+const { createAndEnqueueAgentRun } = await import("@atoms/queue");
 const { startAgentRunWorker } = await import("../src/runWorker");
 
 const RUN_COMPLETION_TIMEOUT_MS = 8 * 60_000;

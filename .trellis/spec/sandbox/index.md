@@ -14,5 +14,6 @@
 |---|---|
 | Never write to a sandbox path that might already exist without clearing it first | [e2b-operations.md § File write gotcha](./e2b-operations.md#scenario-writing-to-a-path-that-may-already-exist-in-a-sandbox) |
 | `E2B_BASE_URL` is the single switch point for CubeSandbox migration — no other file should read a sandbox endpoint env var | [e2b-operations.md](./e2b-operations.md) |
-| Sandboxes are ephemeral; the Supabase Storage snapshot tarball is the sole authoritative state | [e2b-operations.md](./e2b-operations.md) |
+| Sandbox lifecycle is project-scoped (resume-first, idle-timeout cleanup), not destroyed at the end of every run | [e2b-operations.md § project-scoped lifecycle](./e2b-operations.md#sandbox-lifecycle-is-project-scoped-not-per-run-appsworkersrcsandboxlifecyclets) |
+| The Supabase Storage snapshot tarball is the sole authoritative project state — a sandbox can always be rebuilt from it | [e2b-operations.md](./e2b-operations.md) |
 | Always pass explicit `user: "user"` on sandbox file/exec calls, don't rely on SDK/envd implicit default | [e2b-operations.md](./e2b-operations.md) |

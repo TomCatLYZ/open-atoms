@@ -64,6 +64,19 @@ export const projects = pgTable(
     // Object storage key for the latest project file snapshot tarball.
     // Null until the first agent run completes successfully.
     snapshotKey: text("snapshot_key"),
+    // The project's currently-reusable E2B sandbox (check-agent fix,
+    // 2026-07-15, see design.md D3 / implement.md "沙箱生命周期修复"):
+    // sandboxes are scoped to a *project*, not a single run, so consecutive
+    // runs try to resume this sandbox instead of always creating a fresh one
+    // and destroying it the instant the run finishes. Null when no sandbox
+    // is currently tracked (fresh project, or the idle-cleanup pass in
+    // `apps/worker/src/sandboxLifecycle.ts` has reclaimed it).
+    activeSandboxId: text("active_sandbox_id"),
+    // Last time a run actually used `activeSandboxId` (created, resumed, or
+    // finished with it). Drives the idle-timeout cleanup in
+    // `apps/worker/src/sandboxLifecycle.ts` -- a sandbox idle longer than
+    // that threshold is destroyed and these two columns are cleared.
+    sandboxLastUsedAt: timestamp("sandbox_last_used_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -114,6 +127,15 @@ export const agentRuns = pgTable(
     durationMs: integer("duration_ms"),
     sandboxMs: integer("sandbox_ms"),
     error: text("error"),
+    // Public HTTPS URL for the run's sandbox dev server (design.md D4),
+    // set once the agent calls the `expose_port` tool bridge (implement.md
+    // M4). Reset to `null` when a run starts (`processRun.ts`) since this
+    // run's own work may restart/modify the dev server it's about to expose
+    // again -- not because the sandbox is destroyed: as of the check-agent
+    // sandbox-lifecycle fix (implement.md), a project's sandbox is reused
+    // across runs and only destroyed after being genuinely idle (see
+    // `projects.active_sandbox_id` / `apps/worker/src/sandboxLifecycle.ts`).
+    previewUrl: text("preview_url"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

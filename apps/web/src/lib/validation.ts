@@ -5,3 +5,9 @@ export const createProjectInputSchema = z.object({
 });
 
 export type CreateProjectInput = z.infer<typeof createProjectInputSchema>;
+
+export const sendMessageInputSchema = z.object({
+  content: z.string().trim().min(1, "Message is required").max(8000),
+});
+
+export type SendMessageInput = z.infer<typeof sendMessageInputSchema>;

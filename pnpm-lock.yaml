@@ -29,6 +29,12 @@ importers:
       '@atoms/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@atoms/queue':
+        specifier: workspace:*
+        version: link:../../packages/queue
+      '@atoms/sandbox':
+        specifier: workspace:*
+        version: link:../../packages/sandbox
       '@atoms/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -111,6 +117,9 @@ importers:
       '@atoms/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@atoms/queue':
+        specifier: workspace:*
+        version: link:../../packages/queue
       '@atoms/sandbox':
         specifier: workspace:*
         version: link:../../packages/sandbox
@@ -164,6 +173,31 @@ importers:
       drizzle-kit:
         specifier: 0.31.10
         version: 0.31.10
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
+  packages/queue:
+    dependencies:
+      '@atoms/db':
+        specifier: workspace:*
+        version: link:../db
+      '@atoms/shared':
+        specifier: workspace:*
+        version: link:../shared
+      bullmq:
+        specifier: ^5.80.2
+        version: 5.80.2
+      drizzle-orm:
+        specifier: 0.45.2
+        version: 0.45.2(postgres@3.4.9)
+      ioredis:
+        specifier: ^5.10.1
+        version: 5.10.1
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.1
+        version: 22.20.1
       typescript:
         specifier: 5.9.3
         version: 5.9.3

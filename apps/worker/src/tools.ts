@@ -10,15 +10,18 @@
 import {
   execInSandbox,
   execInSandboxBackground,
+  exposeSandboxPort,
   listSandboxDirectory,
   readFileFromSandbox,
   shellQuotePath,
   writeFileToSandbox,
+  DEV_SERVER_PORT,
   PROJECT_DIR,
   type SandboxHandle,
 } from "@atoms/sandbox";
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { EXPOSE_PORT_TOOL_NAME, formatPreviewUrlSummary } from "@atoms/shared";
 import { z } from "zod";
 
 /** Name this MCP server is registered under (tools appear to the model as `mcp__sandbox__<tool>`). */
@@ -61,6 +64,15 @@ export type SandboxToolsOptions = {
   handle: SandboxHandle;
   /** Called once per tool call with the outcome, for `run_events` logging. */
   onToolCall?: ToolEventRecorder;
+  /**
+   * Called whenever the agent exposes a sandbox port via `expose_port`, so
+   * the caller (`processRun.ts`) can persist the preview URL onto the
+   * `agent_runs` row (design.md D4 / implement.md M4) for page-reload
+   * restoration. This is separate from `onToolCall` (which already logs a
+   * generic `tool_result` run_event for this call) to avoid recording the
+   * same fact twice.
+   */
+  onExposePort?: (port: number, url: string) => Promise<void> | void;
 };
 
 /**
@@ -88,7 +100,7 @@ function withEventLogging<Args extends Record<string, unknown>>(
  * for a single run's sandbox.
  */
 export function buildSandboxMcpServer(options: SandboxToolsOptions): McpSdkServerConfigWithInstance {
-  const { handle, onToolCall } = options;
+  const { handle, onToolCall, onExposePort } = options;
 
   const readFileTool = tool(
     "read_file",
@@ -179,7 +191,7 @@ export function buildSandboxMcpServer(options: SandboxToolsOptions): McpSdkServe
           if (background) {
             const bgProcess = await execInSandboxBackground(handle, command, { cwd: workingDir });
             return textResult(
-              `Started in the background (pid ${bgProcess.pid}). The sandbox (and this process) is destroyed when the run ends -- it does not persist across runs. Use another run_command call (e.g. curl a local port, or a health-check command) to verify it started successfully.`,
+              `Started in the background (pid ${bgProcess.pid}). The sandbox is normally reused by this project's next run (it is only destroyed after being idle for a while), so a dev server started here can keep serving the exposed preview URL after this run ends -- but do not assume it is still running: use another run_command call (e.g. curl a local port, or a health-check command) to verify it is up before relying on it.`,
             );
           }
           const timeout = Math.min(timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS, MAX_COMMAND_TIMEOUT_MS);
@@ -193,8 +205,25 @@ export function buildSandboxMcpServer(options: SandboxToolsOptions): McpSdkServe
     ),
   );
 
+  const exposePortTool = tool(
+    EXPOSE_PORT_TOOL_NAME,
+    `Expose a port with a server already running inside the sandbox (e.g. after starting \`pnpm dev\` in the background) and return its public preview URL, so the user's live preview panel can display the app. The template's Vite dev server always listens on port ${DEV_SERVER_PORT}. Call this once per run, only after confirming (e.g. via a foreground \`run_command\` \`curl\`) that the server on that port is actually responding -- calling it before the server is ready would show the user a broken preview.`,
+    { port: z.number().int().positive().describe(`Port number the server is listening on inside the sandbox (${DEV_SERVER_PORT} for the template's Vite dev server).`) },
+    withEventLogging<{ port: number }>(EXPOSE_PORT_TOOL_NAME, onToolCall, async ({ port }) => {
+      try {
+        const url = exposeSandboxPort(handle, port);
+        if (onExposePort) {
+          await onExposePort(port, url);
+        }
+        return textResult(formatPreviewUrlSummary(url));
+      } catch (error) {
+        return errorResult(error);
+      }
+    }),
+  );
+
   return createSdkMcpServer({
     name: SANDBOX_MCP_SERVER_NAME,
-    tools: [readFileTool, writeFileTool, listDirectoryTool, runCommandTool],
+    tools: [readFileTool, writeFileTool, listDirectoryTool, runCommandTool, exposePortTool],
   });
 }

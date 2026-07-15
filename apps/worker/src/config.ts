@@ -1,19 +1,12 @@
 /**
- * @atoms/worker runtime configuration: model provider selection (design.md
- * D2), the Claude Agent SDK model id, per-run hard limits, and the Redis
- * connection string used for both the BullMQ queue and the run-events
- * pub/sub channel (design.md D1).
+ * @atoms/worker runtime configuration: per-run hard limits and provider
+ * *credential* resolution (design.md D2) for a run that is actually being
+ * processed. Default model provider/name selection for a *new* run lives in
+ * `@atoms/queue` (`modelDefaults.ts`, implement.md M4) instead, since
+ * `apps/web`'s producer needs those same defaults without pulling in this
+ * package's worker-only dependencies (Claude Agent SDK, `@atoms/sandbox`).
  */
 import type { ModelProvider } from "@atoms/shared";
-
-/**
- * Default Claude model id passed to the Claude Agent SDK. Anthropic-style
- * ids are used directly for both providers (design.md D2): DeepSeek's
- * Anthropic-compatible endpoint maps `claude-sonnet*`/`claude-haiku*` names
- * to `deepseek-v4-flash` and `claude-opus*` to `deepseek-v4-pro` server-side,
- * so this package never needs its own model-name translation table.
- */
-const DEFAULT_MODEL = "claude-sonnet-4-5";
 
 /** Default per-run hard limits (design.md Rollout: "单 run 最大步数/超时硬限制"). */
 export const DEFAULT_MAX_TURNS = 50;
@@ -35,20 +28,6 @@ export function resolveMaxTurns(): number {
 /** Wall-clock budget for a single run before it is aborted as timed out. */
 export function resolveRunTimeoutMs(): number {
   return parsePositiveInt(process.env.AGENT_RUN_TIMEOUT_MS) ?? DEFAULT_RUN_TIMEOUT_MS;
-}
-
-/** Resolves the default model provider from `MODEL_PROVIDER` (default: `deepseek`, per current key availability). */
-export function resolveModelProvider(): ModelProvider {
-  const raw = (process.env.MODEL_PROVIDER ?? "deepseek").trim().toLowerCase();
-  if (raw === "anthropic" || raw === "deepseek") {
-    return raw;
-  }
-  throw new Error(`Unsupported MODEL_PROVIDER "${raw}" (expected "anthropic" or "deepseek").`);
-}
-
-/** Resolves the default Claude model id, overridable via `MODEL_NAME`. */
-export function resolveModelName(): string {
-  return process.env.MODEL_NAME?.trim() || DEFAULT_MODEL;
 }
 
 /** Validates a raw string (e.g. the `agent_runs.provider` text column) as a `ModelProvider`. */
@@ -107,9 +86,4 @@ export function resolveProviderEnv(provider: ModelProvider): ProviderEnv {
   }
   env.ANTHROPIC_API_KEY = apiKey;
   return env;
-}
-
-/** Resolves the Redis connection string shared by the BullMQ queue and run-event pub/sub. */
-export function resolveRedisUrl(): string {
-  return process.env.REDIS_URL?.trim() || "redis://localhost:6379";
 }
