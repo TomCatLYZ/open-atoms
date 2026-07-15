@@ -46,6 +46,7 @@ packages/sandbox  E2B protocol adapter (the one place to swap sandbox providers)
 packages/shared Shared types / event protocol / small utilities
 templates/vite-react  Template every new project starts from
 scripts/e2e.ts  Full-platform end-to-end scenario script (see below)
+scripts/dev-local.sh  One-command local dev stack (`pnpm dev:all`, see below)
 ```
 
 ## Local development
@@ -95,21 +96,29 @@ key, and a DeepSeek (or Anthropic) API key.
    pnpm db:migrate
    ```
 
-5. **Start Redis** (if you don't already have one running locally)
+5. **Start everything and try it yourself**
 
    ```bash
-   docker run -d --name atoms-redis -p 6379:6379 redis:7-alpine
+   pnpm dev:all
    ```
 
-6. **Start the platform app and the agent worker** (two terminals)
+   `scripts/dev-local.sh` checks for a local Redis and starts one
+   (`redis-server --daemonize yes`) if none is already answering on
+   `REDIS_URL`, applies any pending Drizzle migrations, then runs `apps/web`
+   and `apps/worker` together in one terminal (output prefixed `[web]` /
+   `[worker]`; Ctrl-C stops both). Once you see `[web] ✓ Ready`, open
+   [http://localhost:3000](http://localhost:3000) (or whatever port it prints
+   -- see "Local port 3000 may already be in use" below), register an
+   account, create a project, and start chatting.
+
+   Prefer separate terminals, or already have Redis running some other way?
+   Skip the script and run the pieces directly instead:
 
    ```bash
+   pnpm db:migrate
    pnpm dev                         # apps/web, http://localhost:3000
    pnpm --filter @atoms/worker dev  # BullMQ consumer + Claude Agent SDK
    ```
-
-7. **Open** [http://localhost:3000](http://localhost:3000), register an
-   account, create a project, and start chatting.
 
 ### Running the test/validation scripts
 

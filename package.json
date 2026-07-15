@@ -9,6 +9,7 @@
   },
   "scripts": {
     "dev": "pnpm --filter @atoms/web dev",
+    "dev:all": "bash scripts/dev-local.sh",
     "build": "pnpm -r --if-present run build",
     "lint": "pnpm -r --if-present run lint && eslint scripts",
     "typecheck": "pnpm -r --if-present run typecheck && tsc --noEmit",
