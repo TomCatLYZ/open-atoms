@@ -444,10 +444,285 @@
     `agent_runs.status` 永远不会被写成终态)。
 
 ### M5 发布链路
-- [ ] 发布 API:入队 build job → 沙箱内 pnpm build → dist 上传 deployments/{projectId}/{version}/
-- [ ] /apps/[slug]/[...path] 回源路由:最新 deployment、SPA 回退 index.html、缓存头
-- [ ] 模板 base path 注入与验证(子路径下资源无 404、路由可刷新)
-- [ ] 发布状态 UI(未发布/发布中/已发布/失败 + 访问链接)
+- [x] 发布 API:入队 build job → 沙箱内 pnpm build → dist 上传 deployments/{projectId}/{version}/
+- [x] /apps/[slug]/[...path] 回源路由:最新 deployment、SPA 回退 index.html、缓存头
+- [x] 模板 base path 注入与验证(子路径下资源无 404、路由可刷新)
+- [x] 发布状态 UI(未发布/发布中/已发布/失败 + 访问链接)
+
+**M5 完成记录(2026-07-15)**:
+
+- **队列基础设施:新增第二个 BullMQ 队列,复用同一 worker 进程**(implement.md
+  M5 的指示:复用现有 BullMQ/worker 基础设施,不单独起一套)。没有把发布塞进
+  `agent_runs`/`agent-runs` 队列改造成"run 的一种类型"——发布是一次性
+  构建,没有 LLM 参与、没有 `run_events` 流式思考/工具调用需要展示,状态机
+  也不同(`deployments.status`: pending→deploying→published/failed,而不是
+  `agent_runs.status`),硬塞共享一个队列/表反而让两种概念混在一起更难读。
+  新增 `packages/shared/src/deployQueue.ts`(`DEPLOY_QUEUE_NAME`/
+  `DeployJobData`,同 `queue.ts` 的写法)、`packages/queue/src/deployEnqueue.ts`
+  (`createAndEnqueueDeployment`:查项目当前最大 version、+1、插入
+  `deployments` 行、入队,唯一约束冲突时重试下一个 version——照抄
+  `apps/web/src/lib/projects.ts` slug 唯一性重试的写法)、
+  `apps/worker/src/processDeploy.ts`(构建逻辑)、`apps/worker/src/deployWorker.ts`
+  (第二个 `Worker` 实例,`worker.on("failed")` 兜底同
+  `runWorker.ts`)。`apps/worker/src/index.ts` 现在同时启动
+  `startAgentRunWorker()` 和 `startDeployWorker()`,同一个 Node 进程,共享
+  `@atoms/queue` 的 Redis 连接工厂,一次 SIGTERM/SIGINT 优雅关闭两者——没有
+  新增部署拓扑。
+- **构建复用项目沙箱生命周期(implement.md M5 的指示,不为发布单开孤立沙箱)**:
+  `processDeploy.ts` 和 `processRun.ts` 用完全相同的模式:先
+  `tryResumeProjectSandbox(project)`(M4 的 `sandboxLifecycle.ts`),能恢复就
+  跳过"restore snapshot/seed template"这一步直接 `pnpm install && pnpm
+  build`;不能恢复(没有活跃沙箱,或恢复失败)才创建新沙箱 + 走
+  `restoreSnapshotIntoSandbox`→ 不存在则 `seedSandboxDirectory` 的 M2 老路径。
+  构建用完的沙箱**不销毁**、正常走 `markProjectSandboxUsed` 继续被追踪
+  ——发布只是这个共享项目沙箱资源的又一种用途,和 agent run 一样,不是"一次性
+  build 沙箱"。真实验证中确认了这一点确实生效:同一个项目连续跑一次 agent
+  run 再触发一次发布,`projects.active_sandbox_id` 前后完全相同(发布复用了
+  agent run 刚创建的沙箱,没有额外冷启动)。
+- **`APP_BASE` 注入与 base path 验证**:`templates/vite-react/vite.config.ts`
+  在 M1/M2 就已经支持从 `process.env.APP_BASE` 读 `base`(M2 完成记录里提到
+  过这个约定),这次只是第一次真正的读者——`processDeploy.ts` 用
+  `execInSandbox(handle, "pnpm build", { envs: { APP_BASE: \`/apps/${slug}/\` }
+  })` 显式传入。构建完之后新增一道运行时 sanity check(implement.md M5 要求
+  的"验证"):`grep -F '/apps/{slug}/' dist/index.html`,grep 不到就判定
+  发布失败并给出明确 error(提示"检查 vite.config.ts 的 base 是否被改动"),
+  而不是把一个资源路径错误的 dist 悄悄发布上去。真实验证中读到的
+  `dist/index.html` 确认 `<script src="/apps/{slug}/assets/....js">` /
+  `<link href="/apps/{slug}/assets/....css">` 前缀正确。
+- **`deployments` bucket 写入:一个文件一个 Storage 对象,不是整包 tarball**
+  ——和 `snapshots` bucket(一个项目一个不透明 tarball)刻意不同的设计:
+  `/apps/[slug]/[...path]` 读路径需要"按需取一个文件",如果发布产物存成
+  tarball,每次请求都要下载+解包整个 tarball(参考 `apps/web/src/lib/
+  snapshot-files.ts` 代码视图那条路径的开销),对一个要被公网直接访问的静态站
+  不划算。新增 `apps/worker/src/deployBuild.ts`
+  (`downloadSandboxDirectory`:沙箱内 tar 打包 `dist/` → 下载字节 →
+  本地系统 `tar` 解包到临时目录 → 递归列出所有文件)——技术手法照抄
+  `packages/sandbox/src/snapshot.ts`(反方向:本地→沙箱)和
+  `apps/web/src/lib/snapshot-files.ts`(同方向但读代码视图用),但没有放进
+  `@atoms/sandbox` 作为新导出:这个"把本地目录里每个文件都单独上传"的步骤只有
+  发布流程需要(快照永远是整包 tarball),故意保留成 worker 本地的小重复,而不是
+  为了给这一个调用方增加包的公共 API 面。`packages/sandbox/src/deployments.ts`
+  (新文件,镜像 `storage.ts` 但针对 `deployments` bucket):
+  `uploadDeploymentFile`(逐文件上传,`upsert: true`)、
+  `ensureDeploymentsBucketConfigured`(校验 bucket 存在且 `public: true`)、
+  `deleteDeploymentPrefix`(递归 list + remove,测试清理用)。顺带把
+  `storage.ts` 里原本私有内联的 Supabase 服务角色 client 构造逻辑提取成新文件
+  `packages/sandbox/src/supabaseAdmin.ts`(`getServiceRoleSupabaseClient`),
+  `storage.ts`/`deployments.ts` 都复用它,避免两个 bucket 模块各自重复一遍
+  env 校验+建 client 的样板代码。
+- **`deployments.storage_prefix` 的取值约定**:`${projectId}/${version}`
+  (bucket 内相对路径,不含 `deployments/` 这个 bucket 名本身作为前缀——
+  design.md D5 原文"`deployments/{projectId}/{version}/`"里的
+  `deployments/` 就是 bucket 名,只在文档里写出来方便理解,实际列存储对象路径
+  时 bucket 是独立命名空间不需要重复)。这个字符串在 `createAndEnqueueDeployment`
+  (`packages/queue`)里入队时就算好写进 DB 行,而不是等 worker 真正处理时才算
+  ——好处是 `apps/web` 的读路径(`/apps/[slug]/[...path]` 路由)只需要读
+  DB 行的 `storagePrefix` 字段,完全不需要知道"projectId+version 怎么拼出
+  前缀"这个约定,新增的 `@atoms/queue`/`@atoms/sandbox` 之间也不需要为了共享
+  这个纯字符串公式而增加一条包依赖边。
+- **`/apps/[slug]/[[...path]]` 回源路由:选择"Next.js 代理转发",不是重定向**
+  (implement.md M5 让我自己权衡并记录取舍)——新增
+  `apps/web/src/app/apps/[slug]/[[...path]]/route.ts`(可选 catch-all,
+  同时匹配 `/apps/{slug}` 和 `/apps/{slug}/...`)。选代理转发的理由:(1)
+  产品定位就是"统一域名子路径"(prd.md R4/design.md D5),重定向到
+  `*.supabase.co` 会让最终 URL 暴露 Supabase 项目域名,和这个定位直接矛盾;
+  (2)重定向没法统一控制缓存头/content-type(依赖 Supabase Storage 自己返回
+  的头,SPA 回退也没法在重定向语义下干净实现——重定向只能对"这个具体路径"
+  生效,没法在"文件不存在"时改发另一个文件的内容)。取舍成本:每个请求都要
+  由 `apps/web` 自己发一次到 Supabase Storage 公开 URL 的 `fetch()`
+  再转发字节(`apps/web/src/lib/deployments.ts` 的 `fetchDeploymentObject`,
+  纯 `fetch()`,不经过 `@atoms/sandbox` 的服务角色客户端——bucket 本身是
+  public 的,读不需要特权凭据,也没必要为了这一个只读代理路由把
+  `@atoms/sandbox`(连带 `e2b` SDK)拖进 `apps/web` 的依赖图);MVP 规模下这个
+  额外一跳的延迟可以接受,真实验证里 `curl` 观察到的响应是即时的。
+  `Cache-Control`/content-type 的判定逻辑抽到 `packages/shared/src/
+  staticAssets.ts`(`guessStaticContentType`/`staticCacheControlSeconds`),
+  `apps/worker`(上传时设置 Storage 对象的 `cacheControl`/`contentType`
+  元数据)和 `apps/web`(代理转发时设置响应头,不信任上游 Supabase 返回的
+  头,避免两边各自维护一份扩展名映射表而漂移)共用同一份约定:`index.html`
+  60 秒短缓存(保证重新发布后能较快生效),`assets/` 下的文件(Vite 构建产物,
+  文件名带 hash)一年 `immutable` 长缓存,其余(如 `public/` 目录下未 hash
+  的文件)5 分钟中等缓存。SPA 回退:请求的具体路径在 Storage 里找不到时(且
+  该路径本身不是 `index.html`,避免"index.html 本身缺失"时无意义地重试自己)
+  改为返回 `index.html` 内容,给客户端路由一个可渲染的壳,而不是 404——真实
+  验证中对一个 React Router 定义了 Home/About 两个路由的发布应用,直接请求
+  `/apps/{slug}/about`(没有对应的 Storage 对象)确认返回 200 且内容与
+  `/apps/{slug}/` 的 `index.html` 完全一致(浏览器拿到壳之后由 React Router
+  客户端渲染出 About 页)。
+- **`getProjectBySlugPublic`(`apps/web/src/lib/projects.ts` 新增)**:发布页面
+  的访问故意不做鉴权(prd.md R4"通过平台域名 `/apps/{slug}/` 对外访问",这就是
+  公开访问的产品语义),所以新增一个不做 owner 校验的按 slug 查询,和已有的
+  `getProjectBySlugForOwner`(工作台用,要求属主匹配)区分开,避免调用方
+  混用导致意外越权或意外拒绝公开访问。`apps/web/src/proxy.ts` 的中间件早在
+  M1/M4 阶段就已经把 `/apps/*` 从平台 session 校验里排除掉了(为这个里程碑
+  预先埋好的钩子),这次不需要再改。
+- **发布状态 UI**:新增 `apps/web/src/modules/workbench/hooks/use-deployment.ts`
+  (故意用轮询,不是 SSE——implement.md M5 明确指示"发布是相对短平快的操作,
+  轮询足够",一次发布是几十秒量级的一次性构建,不需要 design.md D1 那套
+  流式 thought/tool_use 事件基础设施)。挂载时先拉一次最新 deployment,若
+  状态是 `pending`/`deploying` 才启动 2 秒轮询,状态变成终态
+  (`published`/`failed`)后自动停止轮询——不是无限轮询到页面卸载。
+  `apps/web/src/modules/workbench/components/publish-panel.tsx`:发布按钮 +
+  状态文案(未发布/发布中/已发布 + 可点击访问链接/失败 + 错误信息 tooltip),
+  挂在 `workbench-shell.tsx` 顶部、聊天/预览两栏之上,不受"预览/代码"标签页
+  切换影响,随时可见随时可点。新增 API 路由
+  `apps/web/src/app/api/projects/[slug]/deployments/route.ts`(`GET`
+  查最新一次部署给轮询用,`POST` 调 `@atoms/queue` 的
+  `createAndEnqueueDeployment` 触发新发布——和"发消息触发 agent run"是完全
+  相同的模式:API 路由只负责鉴权 + 调用队列包的生产者函数,不自己重新实现
+  "插表 + 入队"）。
+- **`deployments` 表新增 `error text` 列**(迁移
+  `packages/db/drizzle/0003_small_slayback.sql`,`drizzle-kit generate` +
+  `drizzle-kit migrate` 生成/应用,已在真实 Supabase 项目
+  `atoms-app-builder` 上跑过):design.md 原始表定义没有这一列,但"发布状态
+  UI 需要展示失败原因"(implement.md M5 需求原文)没有这个字段就做不到只有
+  一个笼统的 `status: "failed"` 没有任何诊断信息,和 `agent_runs.error` 的
+  先例保持一致,判断为合理的小范围 schema 补充。
+- **真实端到端验证(2026-07-15,真实 DeepSeek + 真实 E2B + 真实
+  Supabase,无 mock)**:起了真实的 `apps/worker dev`(启动时发现一个更早
+  会话遗留的、跑着旧代码的重复 worker 进程仍在占用同一个 Redis 队列——
+  `kill` 掉之后确认只剩这次为验证启动的、包含发布 worker 的新进程)和
+  `apps/web dev`。用 Admin API 建测试用户、`signInWithPassword` 换真实
+  session、拼 `@supabase/ssr` cookie 格式(和 M4 验证同一套手法),完整走了
+  一遍:注册项目 → 发一条真实消息("创建一个用 React Router 的两页应用:
+  Home 显示 'Hello Atoms Deploy Test'、About 显示 'About Atoms Deploy
+  Test',带导航栏切换") → 用 SSE 观察到 agent 真实读模板文件、改写
+  `App.tsx`、起 `pnpm dev`、`curl` 验证、`expose_port`,run 完成 →
+  `POST /api/projects/{slug}/deployments` 触发发布 → 轮询到
+  `status: "pending"→"deploying"→"published"`(全程几秒到十几秒量级)→
+  用 Supabase Storage REST list API 直接核对 `deployments` bucket 下
+  `{projectId}/1/` 前缀确实有 `index.html` + `assets/index-*.js` +
+  `assets/index-*.css` 三个真实对象 → `curl http://localhost:3001/apps/
+  {slug}/`(本次会话里 `apps/web` 实际监听 3001,因为 3000 端口被这台机器上
+  一个无关的系统进程占用——见下方"环境限制"说明)拿到 200、
+  `content-type: text/html`、`Cache-Control: public, max-age=60`,解析出的
+  两个资源引用(`/apps/{slug}/assets/index-*.js` /
+  `.css`)分别 `curl` 都是 200、正确的 `application/javascript`/`text/css`
+  content-type、`max-age=31536000` 长缓存;进一步 `curl` 到的 JS bundle 里
+  用 `grep` 确认真的包含 "Hello Atoms Deploy Test"/"About Atoms Deploy
+  Test" 两处文本(不只是"文件能取到",内容确实是这次真实生成的);
+  `curl http://localhost:3001/apps/{slug}/about`(没有对应 Storage 对象的
+  客户端路由)确认 200 且内容与根路径的 `index.html` 逐字节相同,验证 SPA
+  回退。核对 Supabase 数据确认发布复用了 agent run 刚创建的同一个沙箱
+  (`projects.active_sandbox_id` 在 run 和后续发布之间完全没变,同时等于
+  `expose_port` 返回的预览 URL 里的沙箱 ID 前缀),不是每次发布单开一个孤立
+  沙箱。验证完毕后清理:E2B API 直接 `DELETE` 销毁验证用沙箱、Storage REST
+  API 删除 `deployments`/`snapshots` 两个桶里本次产生的全部对象、
+  PostgREST `DELETE` 删除测试项目行(级联删除 messages/agent_runs/
+  run_events/deployments,删除后独立查询确认三张关联表均为空)、Admin API
+  删除测试用户、停掉本次验证用的两个 dev 进程、删除本次验证用的一次性脚本
+  文件(未提交进仓库)。
+- **环境限制记录(与代码正确性无关)**:本次验证环境里 `localhost:3000`
+  被一个与本仓库无关的系统进程占用(非本项目的 `next-server`,以 root 运行,
+  推测是这台开发机上的另一个常驻服务),`apps/web dev` 自动改用 3001 端口
+  完成了本次验证。这不影响 M5 代码本身的正确性(路由/回源逻辑与监听端口无关),
+  但意味着这次没有literal 验证 prd.md 验收标准字面写的
+  "`http://localhost:3000/apps/{slug}/`"这个具体端口号——M6 用 docker-compose
+  跑起来时容器内部会绑定 3000且不会有这个宿主机端口冲突,届时应重新确认一遍
+  字面上的 3000 端口可访问。
+- **常规检查**:`pnpm lint && pnpm typecheck` 全绿(新增/改动的所有包:
+  `packages/shared`/`packages/sandbox`/`packages/queue`/`apps/worker`/
+  `apps/web`)。
+- **未清理、留作可复核样本**:无——本次验证产生的项目/部署/Storage 对象/
+  沙箱/测试用户全部在验证后清理完毕(见上），仓库里没有遗留任何本次验证专用
+  的脚本或数据。
+
+### M5 发布链路安全复查(check agent, 2026-07-15)
+
+**这轮复查发现两个真实的严重 bug,都已修复并用真实攻击/竞态复现过前后对比,不是纸面审查**:
+
+- **1) 路径穿越(critical,未登录即可利用)**:`/apps/[slug]/[[...path]]/route.ts`
+  原有的越界检查(`segment === "" || segment === "." || segment === ".."`)只
+  对 Next.js 解出的 `path` 数组每个元素做**完全相等**比较,漏了一种真实可利用
+  的绕过方式——Next.js 会把 catch-all 路由里被 `%2F` 编码的斜杠**解码还原成
+  字面 `/` 字符,但这个还原后的斜杠仍然停留在同一个数组元素内部**(不会被
+  拆成多个元素)。也就是说请求
+  `/apps/{slug}/..%2F..%2F{otherProjectId}%2F1%2Fsecret.txt` 解出的
+  `path` 数组是 `["../../{otherProjectId}/1/secret.txt"]`——这个字符串整体
+  不等于 `".."`,原有检查就直接放行了。放行之后这个字符串被拼进
+  `fetchDeploymentObject` 请求的 Supabase Storage 公开 URL,`fetch()` 按
+  URL 规范解析并折叠了其中的 `../` 相对路径段,导致实际读取的对象跳出了
+  自己项目的 `storagePrefix`,读到了别的项目在 `deployments` 桶里的文件。
+  **用真实数据复现过完整攻击链**:建了两个真实项目(victim 已发布、
+  other 未发布但桶里放了一个 `secret.txt`),未修复前用
+  `curl "http://.../apps/{victimSlug}/..%2F..%2F{otherProjectId}%2F1%2Fsecret.txt"`
+  真实拿到了 `other` 项目的 `secret.txt` 内容(响应体正是写入的
+  "TOP SECRET OTHER PROJECT DATA"),证实这是一个未登录用户就能跨项目读取
+  他人已发布应用私有构建产物的真实漏洞,不是理论风险。**修复**:检查逻辑
+  改为把每个数组元素按 `/` 再切一次,校验切出来的每一部分都不是空
+  串/`.`/`..`(`isSafePathSegment`),这样即使 `%2F` 被解码成字面斜杠嵌进
+  同一个元素,里面藏着的 `..` 分量依然会被识别并拒绝(合法文件名里正常的
+  `.` 如 `favicon.svg`/`index-abc123.js` 不受影响,因为校验单位是"切出来的
+  路径分量",不是"字符串里出现过某个字符")。修复后用同一套攻击 payload 加上
+  另外几种变体(`foo%2f%2e%2e%2fbar`、`%2e%2e%2f{otherId}%2f1%2fsecret.txt`)
+  重新请求,全部返回 404 且响应体只有 `"Not found"`,不带任何内部路径/ID;
+  同时确认正常的单层(`index.html`)和多层(`assets/index-abc123.js`)合法
+  路径访问未受影响、缓存头正常。顺带给整个 handler 包了一层
+  try/catch(区分于原来"预期内的 404"分支)——这是一个未登录可访问的公开
+  路由,任何非预期异常(比如 Supabase 瞬时抖动)都不应该把原始 stack
+  trace/内部信息透出给匿名调用方,统一记日志后返回通用 404。
+- **2) 并发发布的 version 分配竞态从未真正生效(严重,数据完整性)**:
+  implement.md 原始记录里"照抄 M1 slug 唯一性重试模式"这句话的前提就是错的
+  ——`createAndEnqueueDeployment`(以及它抄的原型
+  `createProject` 的 slug 唯一性重试)里的 `isUniqueViolation` 检查
+  `"code" in error && error.code === "23505"`,这个检查假设抛出来的错误对象
+  直接就是底层 `postgres` 驱动的原始错误。但实测中
+  `drizzle-orm@0.45.2` 会把查询错误包一层 `DrizzleQueryError`,真正带
+  `code: "23505"` 的原始 `PostgresError` 在**这层包装对象的 `.cause` 属性
+  里**,不在包装对象自己身上——导致 `isUniqueViolation` 恒为 `false`,"捕获
+  唯一约束冲突并重试下一个 version/slug"这条分支**从来没有被真正触发过**,
+  一旦真的发生竞态,原始 `DrizzleQueryError`(连同完整 SQL/参数)会直接从
+  `createAndEnqueueDeployment`/`createProject` 里逃逸出去。**用真实并发请求
+  复现过**:对同一个真实项目并发发起 5 次
+  `createAndEnqueueDeployment`(模拟用户手快连点 5 次发布按钮),修复前第
+  3 次并发请求就撞上了这个 bug,抛出未被捕获的
+  `DrizzleQueryError: ... duplicate key value violates unique constraint
+  "deployments_project_id_version_idx"`;对 `createProject` 并发 5 次同名
+  项目创建也验证到了同样的问题会在竞态下浮现(虽然日常流量下两个用户同名同
+  时创建项目的概率不高,掩盖了这个 bug 直到这次专门做并发测试)。**修复**:
+  新增 `packages/shared/src/dbErrors.ts` 的 `isPostgresUniqueViolation`/
+  `extractPostgresErrorCode`(递归 unwrap `.cause`,不只看一层,不管是
+  Drizzle 这一层包装还是未来任何其他包装层),`apps/web/src/lib/
+  projects.ts` 和 `packages/queue/src/deployEnqueue.ts` 各自原来重复的私有
+  `isUniqueViolation` 都删掉改用这个共享函数(两处逻辑本来就应该一致,之前
+  各自维护一份反而让同一个 bug 出现了两次)。修复后重新跑同样的并发测试:
+  5 个并发发布请求全部成功拿到 5 个互不相同的 version(`1,2,3,4,5`),5 个并
+  发同名项目创建全部成功拿到 5 个互不相同的 slug,均无异常抛出。
+- **公开路由权限边界复查(review 项 1)**:`getProjectBySlugPublic`(无
+  owner 校验,专供 `/apps/*` 用)只在 route.ts 里被使用一次,且只取
+  `project.id` 去查 deployment,整个 `Project` 对象(含 `ownerId`/
+  `snapshotKey`/`activeSandboxId` 等私有字段)从未被序列化进任何响应;两处
+  404("Not found"/"This app has not been published yet.")和上面新加的
+  异常兜底都只返回固定的通用文案,不带项目 ID、Storage 前缀、沙箱 ID 等内部
+  信息。确认无越权读取其他用户数据的路径。
+- **代理路由缓存头复查(review 项 4)**:`index.html` 60 秒短缓存(重新发布
+  后能较快生效)、`assets/` 下 Vite 带 hash 的产物原来只有
+  `max-age=31536000` 没有 `immutable` 指令(和 implement.md 之前的记录"一年
+  immutable 长缓存"文字描述不符,是文档记录和代码之间的一处小遗漏,不是功能
+  性 bug)——已补上 `immutable`(只加在 `apps/web` 响应头这一侧,没有改
+  `staticCacheControlSeconds` 本身的返回值,因为那个共享函数的秒数同时喂给
+  `apps/worker` 上传 Supabase Storage 时的 `cacheControl` 选项,那个选项只
+  接受纯秒数字符串,不支持 `immutable` 这种额外指令)。
+- **`localhost:3000` 占用复查(review 项 6)**:确认 M5 记录里说的"无关系统
+  进程"属实、不是本项目遗留的 dev server——用 `ps -o pid,ppid,cmd` 查了该
+  进程的父进程,命令行是
+  `/bin/sh -c yarn knex migrate:latest && HOSTNAME="0.0.0.0" node server.js`
+  (以 root 运行),用的是 `yarn`+`knex`,和这个仓库统一用 `pnpm`+`drizzle`
+  的技术栈完全对不上,且从进程启动时间看是这台机器开机时就启动的常驻服务,
+  不是这次或之前任何一次 atoms 项目验证会话遗留下来的进程。本次复查未清理
+  它(它属主是 root,且确认与本项目无关,不应该由本次任务处理),M6 跑真实
+  `localhost:3000` 验证时仍需注意这个端口冲突,继续按 M5 记录的方式改用其他
+  端口或先确认该系统服务是否可以避让。
+- **常规检查**:`pnpm lint && pnpm typecheck`(修复前后各跑一遍全部通过,
+  全仓库 7 个包)。
+- **验证方式说明**:本轮所有真实验证(路径穿越攻击/防御对比、并发发布/建
+  项目竞态测试)都是直接对真实 Supabase Postgres + Storage 发请求/查询,不
+  经过真实 DeepSeek/E2B(手工插入项目行和 Storage 文件模拟"已发布应用",
+  不需要真的跑一次 agent run 或沙箱构建就能验证这两个 bug,更省真实 token/
+  沙箱预算)。验证完毕后清理:删除本轮新建的全部测试项目行(级联删除关联
+  表)、清空对应 Storage `deployments` 桶前缀下的全部测试对象、停掉本次为
+  验证起的 `apps/web dev` 进程、删除本次验证用的全部一次性脚本(未提交进
+  仓库)。复查后仓库里除生产代码改动外没有遗留任何测试脚本或数据。
 
 ### M6 收尾验证(本次会话范围:本地验证,域名/Cloudflare/云主机不执行,见 design.md「本次会话的执行范围」)
 - [ ] docker-compose.prod.yml:web + worker + redis 三服务编排(生产模式,对照 design.md 阶段二 Runbook 编写,本次不实际连接远程主机执行部署)

@@ -14,5 +14,6 @@
 export * from "./config";
 export * from "./client";
 export * from "./storage";
+export * from "./deployments";
 export * from "./snapshot";
 export * from "./template";

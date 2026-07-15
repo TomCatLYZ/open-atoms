@@ -14,6 +14,14 @@ Supabase's direct connection host (`db.<project-ref>.supabase.co:5432`) is **IPv
 
 This project's `DATABASE_URL` (root `.env`) is already set to the session pooler form. If a fresh environment (new dev machine, CI, another sandbox) hits `DATABASE_URL` timeouts, check IPv6 egress first — this is almost certainly the cause, not a code bug.
 
+## Gotcha: detecting a Postgres unique_violation through Drizzle's error wrapping
+
+**Never check `(error as { code?: unknown }).code` directly to detect a `23505 unique_violation`.** `drizzle-orm@0.45.2` wraps every query error in a `DrizzleQueryError`, whose own `.code` is `undefined` — the real Postgres error (with `.code === "23505"`) is nested one level down as `error.cause`. A private `isUniqueViolation` that checks `.code` directly will **never match** and the "retry on race" branch becomes dead code that's easy to believe is working (it passes a happy-path test; it only fails under real concurrency).
+
+This was caught by a real concurrency test, not by reading the code: 5 parallel `createAndEnqueueDeployment` calls for the same project (and separately, 5 parallel `createProject` calls with the same name) threw an uncaught `DrizzleQueryError` instead of retrying with a suffix — the exact scenario section 4 below describes as "should be effectively unreachable" was in fact happening every time.
+
+**Fix**: use the shared helpers in `packages/shared/src/dbErrors.ts` — `isPostgresUniqueViolation(error)` / `extractPostgresErrorCode(error)`, which unwrap `.cause` **recursively** (not just one level, in case a future driver/ORM version adds another wrapping layer). Every unique-constraint retry site in this project (project slug creation, deployment version allocation) must use these, not a local reimplementation.
+
 ## Scenario: Unique slug generation on insert
 
 ### 1. Scope / Trigger
@@ -28,7 +36,9 @@ function withUniqueSuffix(base: string, attempt: number): string
 
 // apps/web/src/lib/projects.ts
 async function createProject(ownerId: string, name: string): Promise<Project>
-function isUniqueViolation(err: unknown): boolean // checks Postgres error code 23505
+
+// packages/shared/src/dbErrors.ts — shared, unwraps DrizzleQueryError.cause recursively
+function isPostgresUniqueViolation(err: unknown): boolean
 ```
 
 ### 3. Contracts
@@ -49,27 +59,33 @@ function isUniqueViolation(err: unknown): boolean // checks Postgres error code 
 - **Bad** (the bug this fixed): `findFirst` pre-check to see if the slug exists, then unconditional `insert` with no `try/catch` — under concurrent requests generating the same base slug, both requests can pass the pre-check before either inserts, and the loser's `INSERT` throws an unhandled `23505`, surfacing as a raw 500 instead of retrying.
 
 ### 6. Tests Required
-- Unit: `isUniqueViolation` returns `true` for a Postgres error object with `code: "23505"`, `false` for other codes/error shapes.
-- Integration: two concurrent `createProject` calls with the same `name` against a real Postgres instance both succeed, with distinct slugs (one plain, one suffixed).
+- Unit: `isPostgresUniqueViolation` returns `true` for a raw error with `code: "23505"` **and** for one wrapped in `DrizzleQueryError` (`.cause.code === "23505"`), `false` for other codes/error shapes.
+- Integration (must be a *real concurrent* test, not sequential calls): fire N parallel `createProject` calls with the same `name` (or N parallel deployment-version allocations for the same project) against the real Postgres instance; assert all succeed with distinct slugs/versions and none throw. A sequential/awaited-one-at-a-time test will not catch the wrapping bug described above — it only reproduces under genuine concurrency.
 
 ### 7. Wrong vs Correct
 
-**Wrong**
+**Wrong** (both the TOCTOU shape and the "checks `.code` directly" shape are wrong)
 ```ts
+// TOCTOU: check-then-insert with no catch at all
 const existing = await db.query.projects.findFirst({ where: eq(projects.slug, slug) });
 if (!existing) {
-  // Another request can insert the same slug between the check above and this insert.
   return db.insert(projects).values({ slug, ownerId, name }).returning();
 }
-// ...retry with suffix
+
+// Looks safe, but silently never retries: DrizzleQueryError.code is undefined
+function isUniqueViolation(err: unknown): boolean {
+  return (err as { code?: string }).code === "23505"; // always false in practice
+}
 ```
 
 **Correct**
 ```ts
+import { isPostgresUniqueViolation } from "@atoms/shared";
+
 try {
   return await db.insert(projects).values({ slug, ownerId, name }).returning();
 } catch (err) {
-  if (isUniqueViolation(err)) {
+  if (isPostgresUniqueViolation(err)) {
     // fall through to suffix-retry loop
   } else {
     throw err;

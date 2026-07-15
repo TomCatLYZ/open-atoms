@@ -12,10 +12,17 @@ import { config } from "dotenv";
 config({ path: "../../.env" });
 
 const { startAgentRunWorker } = await import("./runWorker");
+const { startDeployWorker } = await import("./deployWorker");
 
 function main(): void {
-  const { close } = startAgentRunWorker();
+  const agentRunWorker = startAgentRunWorker();
   console.log("[worker] agent-run worker started");
+
+  // Deploy/publish jobs (implement.md M5) run as a second BullMQ worker in
+  // this same process rather than a separate one -- reuses the same Redis
+  // connection factories and process lifecycle, no new deployment topology.
+  const deployWorker = startDeployWorker();
+  console.log("[worker] deploy worker started");
 
   let shuttingDown = false;
   const shutdown = (signal: string) => {
@@ -24,7 +31,7 @@ function main(): void {
     }
     shuttingDown = true;
     console.log(`[worker] received ${signal}, shutting down...`);
-    close()
+    Promise.all([agentRunWorker.close(), deployWorker.close()])
       .then(() => process.exit(0))
       .catch((error: unknown) => {
         console.error("[worker] error during shutdown:", error);

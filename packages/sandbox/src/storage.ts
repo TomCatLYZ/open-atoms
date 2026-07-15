@@ -9,28 +9,9 @@
  * project -- this module intentionally does not create it, see
  * `ensureSnapshotsBucketConfigured`.
  */
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { getServiceRoleSupabaseClient as getStorageClient } from "./supabaseAdmin";
 
 export const SNAPSHOTS_BUCKET = "snapshots";
-
-let cachedClient: SupabaseClient | undefined;
-
-function getStorageClient(): SupabaseClient {
-  if (cachedClient) {
-    return cachedClient;
-  }
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !serviceRoleKey) {
-    throw new Error(
-      "NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are not set. Copy .env.example to .env and configure your Supabase project before using @atoms/sandbox snapshot storage.",
-    );
-  }
-  cachedClient = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false },
-  });
-  return cachedClient;
-}
 
 /** Storage key convention for a project's latest snapshot tarball. */
 export function buildSnapshotStorageKey(projectId: string): string {

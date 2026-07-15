@@ -1,25 +1,12 @@
 import { eq } from "drizzle-orm";
 import { getDb, projects, type Project } from "@atoms/db";
-import { generateSlugCandidate, withUniqueSuffix } from "@atoms/shared";
+import { generateSlugCandidate, isPostgresUniqueViolation, withUniqueSuffix } from "@atoms/shared";
 
 const MAX_SLUG_ATTEMPTS = 5;
-
-// Postgres unique_violation error code. The `postgres` driver attaches this
-// to thrown errors as `.code`.
-const POSTGRES_UNIQUE_VIOLATION = "23505";
 
 export type CreateProjectResult =
   | { success: true; project: Project }
   | { success: false; error: string };
-
-function isUniqueViolation(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: unknown }).code === POSTGRES_UNIQUE_VIOLATION
-  );
-}
 
 /**
  * Creates a project with a unique slug derived from `name`.
@@ -60,7 +47,7 @@ export async function createProject(
         }
         return { success: true, project };
       } catch (error) {
-        if (!isUniqueViolation(error)) {
+        if (!isPostgresUniqueViolation(error)) {
           throw error;
         }
         // Lost a race against a concurrent insert with the same slug; fall
@@ -100,6 +87,18 @@ export async function getProjectBySlugForOwner(
     return undefined;
   }
   return project;
+}
+
+/**
+ * Looks up a project by slug without checking ownership -- used only by the
+ * `/apps/[slug]/[...path]` published-app route (implement.md M5), which is
+ * intentionally public (a published app has no auth of its own, matching
+ * design.md D5's "对外访问"). Never use this for anything that should be
+ * owner-scoped; see `getProjectBySlugForOwner` for that.
+ */
+export async function getProjectBySlugPublic(slug: string): Promise<Project | undefined> {
+  const db = getDb();
+  return db.query.projects.findFirst({ where: eq(projects.slug, slug) });
 }
 
 export type DeleteProjectResult =

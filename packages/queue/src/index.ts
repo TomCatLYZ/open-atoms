@@ -10,3 +10,4 @@ export * from "./config";
 export * from "./redis";
 export * from "./modelDefaults";
 export * from "./enqueue";
+export * from "./deployEnqueue";

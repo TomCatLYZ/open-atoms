@@ -1,6 +1,6 @@
-import type { AgentRun, Message, Project } from "@atoms/db";
+import type { AgentRun, Deployment, Message, Project } from "@atoms/db";
 
-export type { AgentRun, Message, Project };
+export type { AgentRun, Deployment, Message, Project };
 
 export type FileTreeEntry = { path: string; type: "file" | "dir" };
 
@@ -18,4 +18,12 @@ export type ProjectFilesResponse =
 
 export type FileContentResponse =
   | { success: true; content: string; truncated: boolean }
+  | { success: false; error: string };
+
+export type GetDeploymentResponse =
+  | { success: true; deployment: Deployment | undefined }
+  | { success: false; error: string };
+
+export type CreateDeploymentResponse =
+  | { success: true; deployment: Deployment }
   | { success: false; error: string };

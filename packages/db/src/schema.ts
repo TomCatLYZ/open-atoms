@@ -178,6 +178,10 @@ export const deployments = pgTable(
     version: integer("version").notNull(),
     storagePrefix: text("storage_prefix").notNull(),
     status: deploymentStatus("status").notNull().default("pending"),
+    // Failure details (build/upload error message), set when status="failed"
+    // (implement.md M5) -- surfaced in the workbench's publish status UI so
+    // a failed publish isn't a silent dead end.
+    error: text("error"),
     publishedAt: timestamp("published_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
