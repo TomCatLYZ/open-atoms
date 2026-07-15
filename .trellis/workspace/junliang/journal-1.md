@@ -142,3 +142,39 @@ Tracked project-level Claude Code and Trellis workflow tooling, including agent 
 ### Next Steps
 
 - None - task complete
+
+
+## Session 5: NewAPI provider + spec-kit-lite flow + ask-user pause/resume
+
+**Date**: 2026-07-15
+**Task**: NewAPI provider + spec-kit-lite flow + ask-user pause/resume
+**Branch**: `master`
+
+### Summary
+
+Added an experimental 'newapi' model provider (Anthropic-protocol gateway, e.g. ai-hub.best) alongside anthropic/deepseek, verified end-to-end with a real multi-tool-call agent run. Added a spec-kit-inspired self-classification flow: the agent judges trivial-vs-complex requests in its own first turn and writes SPEC.md/PLAN.md/TASKS.md for complex ones before executing, with raised per-run turn/timeout ceilings (50->80, 10->20min). Enabled the SDK's built-in AskUserQuestion tool for real pause/resume: discovered via decompiling the CLI that answers flow through canUseTool (deny+abort+resume-with-new-prompt), not the documented onUserDialog mechanism which never fires for it; added a waiting_for_input run status, sdk_session_id column, an atomic-claim fix for a concurrent-resume race found during check, and workbench UI to answer questions as option chips. Also deployed the stack to a shared remote host (docker-compose.prod.yml) and diagnosed a live CloudFront geo-block from the ai-hub.best gateway as gateway-side flakiness (not a deployment or code issue), then switched both local and remote to deepseek as the more reliable default.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `98c35ce` | (see git log) |
+| `e4f368c` | (see git log) |
+| `b074cdd` | (see git log) |
+| `7d84cbb` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

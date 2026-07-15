@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 4
+- **Total Sessions**: 5
 - **Last Active**: 2026-07-15
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~144 | Active |
+| `journal-1.md` | ~180 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 5 | 2026-07-15 | NewAPI provider + spec-kit-lite flow + ask-user pause/resume | `98c35ce`, `e4f368c`, `b074cdd`, `7d84cbb` | `master` |
 | 4 | 2026-07-15 | SSE 流式思考展示优化 | `cd4a693` | `master` |
 | 3 | 2026-07-15 | Claude Code and Trellis workflow tooling | `d38062e` | `master` |
 | 2 | 2026-07-15 | 本地开发脚本 + Trellis 归档工具 bug 修复 | `5e3afef`, `da7c026` | `master` |
