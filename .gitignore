@@ -30,3 +30,8 @@ next-env.d.ts
 
 # Turbo / cache
 .turbo/
+
+# Claude Agent SDK local session transcripts (apps/worker/src/agent.ts
+# `persistSession: true` + `CLAUDE_CONFIG_DIR`, R3 2026-07-15 ask-user
+# pause/resume support) -- worker-host-local, never committed.
+apps/worker/.claude-sessions/

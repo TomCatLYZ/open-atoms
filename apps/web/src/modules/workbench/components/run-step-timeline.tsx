@@ -24,11 +24,16 @@ type RunStepTimelineProps = {
    * eagerly fetching every historical message's events on page load).
    */
   onOpenChange?: (open: boolean) => void;
+  /** Forwarded to each step's `RunStepItem` -- see its doc comment (R3, 2026-07-15). */
+  onAnswerQuestion?: (toolUseId: string, answers: Record<string, string>) => Promise<void>;
 };
 
 function summaryText(status: RunStatus, stepCount: number): string {
   if (status === "queued" || status === "running") {
     return `Alex 正在处理（已处理 ${stepCount} 步）`;
+  }
+  if (status === "waiting_for_input") {
+    return `等待你的回答（已处理 ${stepCount} 步）`;
   }
   if (status === "failed") {
     return `已处理 ${stepCount} 步（失败）`;
@@ -49,6 +54,7 @@ export function RunStepTimeline({
   defaultOpen,
   className,
   onOpenChange,
+  onAnswerQuestion,
 }: RunStepTimelineProps) {
   const isFailed = status === "failed";
 
@@ -90,7 +96,7 @@ export function RunStepTimeline({
                   )}
                 </div>
                 <div className="min-w-0 flex-1 pb-3">
-                  <RunStepItem step={step} />
+                  <RunStepItem step={step} onAnswerQuestion={onAnswerQuestion} />
                 </div>
               </li>
             );

@@ -11,3 +11,17 @@ export const sendMessageInputSchema = z.object({
 });
 
 export type SendMessageInput = z.infer<typeof sendMessageInputSchema>;
+
+/**
+ * `POST .../runs/[runId]/answer` request body (R3, 2026-07-15): the user's
+ * answer to a paused run's `AskUserQuestion` call, keyed by question text
+ * (matching the SDK's own `AskUserQuestionOutput.answers` shape) -- see
+ * `apps/web/src/lib/askUserAnswers.ts` for the further "does this actually
+ * match the persisted question's option set" check, which needs the run's
+ * `run_events` row and so can't be expressed as a static zod shape alone.
+ */
+export const answerQuestionInputSchema = z.object({
+  answers: z.record(z.string().min(1), z.string()),
+});
+
+export type AnswerQuestionInput = z.infer<typeof answerQuestionInputSchema>;

@@ -4,9 +4,9 @@
  * (queued -> running -> done/failed), manages the run's sandbox lifecycle
  * (design.md D3), and records `run_events` + token/duration accounting.
  */
-import { and, eq, isNotNull, lt, ne } from "drizzle-orm";
-import { agentRuns, getDb, messages, projects } from "@atoms/db";
-import type { AgentRunStatus } from "@atoms/shared";
+import { and, desc, eq, isNotNull, lt, ne } from "drizzle-orm";
+import { agentRuns, getDb, messages, projects, runEvents as runEventsTable } from "@atoms/db";
+import type { AgentRunStatus, AskUserAnswerPayload, AskUserQuestionPayload } from "@atoms/shared";
 import {
   captureSandboxSnapshot,
   createSandbox,
@@ -19,9 +19,9 @@ import {
 } from "@atoms/sandbox";
 import type IORedis from "ioredis";
 
-import { runAgentQuery } from "./agent";
+import { runAgentQuery, type AskUserQuestionEvent } from "./agent";
 import { parseModelProvider, resolveMaxTurns, resolveProviderEnv, resolveRunTimeoutMs } from "./config";
-import { buildRunPrompt } from "./prompt";
+import { buildResumeAnswerPrompt, buildRunPrompt } from "./prompt";
 import { createRunEventRecorder } from "./runEvents";
 import {
   cleanupIdleProjectSandboxes,
@@ -44,6 +44,8 @@ type AgentRunPatch = Partial<{
   error: string | null;
   finishedAt: Date;
   previewUrl: string | null;
+  /** The SDK's resumable session id (R3, 2026-07-15) -- see `agent.ts`'s `onSessionInit`. */
+  sdkSessionId: string | null;
 }>;
 
 async function updateRun(runId: string, patch: AgentRunPatch): Promise<void> {
@@ -57,14 +59,41 @@ async function updateRun(runId: string, patch: AgentRunPatch): Promise<void> {
  * captured as `status: "failed"` on the `agent_runs` row. Only
  * infrastructure problems (missing DB rows, a thrown error escaping every
  * inner try/catch) propagate, so the BullMQ job can be retried/inspected.
+ *
+ * `resumeAnswer` (R3, 2026-07-15): when set, this call is a *resume* of a
+ * run this same function previously left `status: "waiting_for_input"`
+ * after the agent called `AskUserQuestion` -- see `agent.ts`'s
+ * `canUseTool`. Reuses the same `agent_runs` row (design.md "Why not a new
+ * `agent_runs` row per resume") rather than a fresh one, so `run_events.seq`
+ * stays one unbroken timeline across the pause.
  */
-export async function processAgentRun(runId: string, publisher: IORedis): Promise<void> {
+export async function processAgentRun(
+  runId: string,
+  publisher: IORedis,
+  resumeAnswer?: AskUserAnswerPayload,
+): Promise<void> {
   const db = getDb();
   const recorder = createRunEventRecorder(runId, publisher);
 
   const run = await db.query.agentRuns.findFirst({ where: eq(agentRuns.id, runId) });
   if (!run) {
     throw new Error(`agent_runs row not found: ${runId}`);
+  }
+
+  const isResume = resumeAnswer !== undefined;
+  // Check-agent fix (2026-07-15): this used to require `run.status ===
+  // "waiting_for_input"` here, but `packages/queue/src/resumeEnqueue.ts`'s
+  // own TOCTOU fix now atomically flips `status` to `"running"` as part of
+  // *claiming* the resume, before the job is even enqueued -- so by the
+  // time this function loads the row, a legitimate resume's status is
+  // already `"running"`, not `"waiting_for_input"`. What this guard should
+  // actually catch is a genuinely stale/duplicate job reaching a run that
+  // has already terminally finished by some other path (defense in depth;
+  // the atomic claim should make this unreachable in practice).
+  if (isResume && (run.status === "done" || run.status === "failed" || run.status === "cancelled")) {
+    throw new Error(
+      `resume requested for run ${runId} but its status is already terminal ("${run.status}") -- stale/duplicate resume job?`,
+    );
   }
 
   const project = await db.query.projects.findFirst({ where: eq(projects.id, run.projectId) });
@@ -83,6 +112,20 @@ export async function processAgentRun(runId: string, publisher: IORedis): Promis
     where: and(eq(messages.projectId, project.id), lt(messages.createdAt, triggerMessage.createdAt)),
     orderBy: (table, { asc }) => [asc(table.createdAt)],
   });
+
+  // Only needed for the resume path (building the new user-turn prompt from
+  // "what was asked" + "what the user answered", see `buildResumeAnswerPrompt`
+  // -- the persisted `ask_user_question` row this same run wrote just before
+  // it paused (`agent.ts`'s `onAskUserQuestion` callback below).
+  const lastQuestionEvent = isResume
+    ? await db.query.runEvents.findFirst({
+        where: and(eq(runEventsTable.runId, runId), eq(runEventsTable.type, "ask_user_question")),
+        orderBy: [desc(runEventsTable.seq)],
+      })
+    : undefined;
+  if (isResume && !lastQuestionEvent) {
+    throw new Error(`resume requested for run ${runId} but no "ask_user_question" run_event was found to answer`);
+  }
 
   // Most recent *other* run for this project that actually captured a
   // preview URL, if any -- used below to decide whether this run should
@@ -173,13 +216,26 @@ export async function processAgentRun(runId: string, publisher: IORedis): Promis
       },
     });
 
+    // Resume path (R3, 2026-07-15): persist the audit-trail `ask_user_answer`
+    // row now, when the resume actually starts running (not when the API
+    // route enqueued it, per implement.md), symmetric with how `ask_user_question`
+    // is recorded the moment the pause happens below.
+    if (isResume && resumeAnswer) {
+      await recorder.record("ask_user_answer", { toolUseId: resumeAnswer.toolUseId, answers: resumeAnswer.answers });
+    }
+
     const abortController = new AbortController();
     const timeoutHandle = setTimeout(() => abortController.abort(), resolveRunTimeoutMs());
+
+    const prompt =
+      isResume && resumeAnswer && lastQuestionEvent
+        ? buildResumeAnswerPrompt(lastQuestionEvent.payload as AskUserQuestionPayload, resumeAnswer)
+        : buildRunPrompt({ history: priorMessages, instruction: triggerMessage.content, installFailure });
 
     let queryResult;
     try {
       queryResult = await runAgentQuery({
-        prompt: buildRunPrompt({ history: priorMessages, instruction: triggerMessage.content, installFailure }),
+        prompt,
         systemPrompt: buildSystemPrompt(project),
         model: run.model,
         env: resolveProviderEnv(parseModelProvider(run.provider)),
@@ -187,6 +243,17 @@ export async function processAgentRun(runId: string, publisher: IORedis): Promis
         maxTurns: resolveMaxTurns(),
         abortController,
         recorder,
+        resume: isResume ? (run.sdkSessionId ?? undefined) : undefined,
+        onSessionInit: async (sessionId) => {
+          await updateRun(runId, { sdkSessionId: sessionId });
+        },
+        onAskUserQuestion: async (event: AskUserQuestionEvent) => {
+          await recorder.record("ask_user_question", { toolUseId: event.toolUseId, questions: event.questions });
+          await updateRun(runId, {
+            status: "waiting_for_input",
+            ...(event.sessionId ? { sdkSessionId: event.sessionId } : {}),
+          });
+        },
       });
     } finally {
       clearTimeout(timeoutHandle);
@@ -215,6 +282,22 @@ export async function processAgentRun(runId: string, publisher: IORedis): Promis
     });
 
     sandboxMs = Date.now() - sandboxStartedAt;
+
+    if (queryResult.pausedForUserInput) {
+      // Non-terminal outcome (R3, 2026-07-15): the `ask_user_question`
+      // run_event and `agent_runs.status = "waiting_for_input"` were already
+      // persisted synchronously inside `onAskUserQuestion` above, before the
+      // query aborted -- this just records this call's own token/duration/
+      // sandbox accounting without touching `status` again, and returns
+      // without ever recording a `done` run_event (the run isn't done).
+      await updateRun(runId, {
+        inputTokens: queryResult.inputTokens,
+        outputTokens: queryResult.outputTokens,
+        durationMs: queryResult.durationMs,
+        sandboxMs,
+      });
+      return;
+    }
 
     if (queryResult.isError) {
       const errorSummary = queryResult.errorSummary ?? "agent run ended without completing (aborted or timed out)";

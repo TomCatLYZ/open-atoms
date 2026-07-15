@@ -6,6 +6,7 @@
 // `@atoms/shared` without pulling in a Redis client just for these
 // constants/types.
 
+import type { AskUserAnswerPayload } from "./askUser";
 import type { RunEventType } from "./types";
 
 /** BullMQ queue name agent runs are enqueued on. */
@@ -16,10 +17,20 @@ export const AGENT_RUN_QUEUE_NAME = "agent-runs";
  * looks up the full `agent_runs`/`projects`/`messages` rows by id rather than
  * carrying denormalized data through the queue, so the database row (not the
  * job payload) is always the source of truth for a run's state.
+ *
+ * `resumeAnswer` is the one exception (R3, 2026-07-15): when set, this job
+ * is a *resume* of an existing `waiting_for_input` run (same `agent_runs`
+ * row, a fresh BullMQ job id -- see `enqueueAgentRunResume`), carrying the
+ * user's just-submitted answer so `processAgentRun` can persist the
+ * `ask_user_answer` run_event and fold the answer into the resumed
+ * conversation's next prompt. BullMQ persists job data durably in Redis
+ * alongside the job itself, so this doesn't reintroduce a "job payload as
+ * the only copy" risk the doc comment above warns about.
  */
 export type AgentRunJobData = {
-  /** `agent_runs.id` of the (already-inserted, status="queued") run to process. */
+  /** `agent_runs.id` of the run to process (already `queued`, or already `waiting_for_input` for a resume job). */
   runId: string;
+  resumeAnswer?: AskUserAnswerPayload;
 };
 
 /**

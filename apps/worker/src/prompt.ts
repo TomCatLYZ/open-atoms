@@ -12,6 +12,7 @@
  * sandbox tools for anything not captured in the text history.
  */
 import type { Message } from "@atoms/db";
+import type { AskUserAnswerPayload, AskUserQuestionPayload } from "@atoms/shared";
 
 /** Cap on how many prior turns are replayed, to bound prompt size. */
 const HISTORY_LIMIT = 20;
@@ -61,5 +62,27 @@ export function buildRunPrompt(options: BuildRunPromptOptions): string {
   }
 
   parts.push(`New request from the user: ${options.instruction}`);
+  return parts.join("\n");
+}
+
+/**
+ * Builds the resumed run's new user-turn prompt after an `AskUserQuestion`
+ * pause (R3, 2026-07-15). Deliberately a plain new prompt string rather
+ * than re-answering the original (already-resolved-as-failed, per
+ * `agent.ts`'s doc comment) tool call: verified empirically that
+ * `Options.resume: sessionId` + a fresh prompt describing the answer
+ * correctly continues the same session without re-triggering or confusing
+ * the model about the already-recorded failed `tool_result`.
+ */
+export function buildResumeAnswerPrompt(
+  question: AskUserQuestionPayload,
+  answer: AskUserAnswerPayload,
+): string {
+  const parts: string[] = ["The user answered your question(s):"];
+  for (const q of question.questions) {
+    const given = answer.answers[q.question];
+    parts.push(`- ${q.question} -> ${given && given.trim().length > 0 ? given : "(no answer given)"}`);
+  }
+  parts.push("", "Continue the task accordingly.");
   return parts.join("\n");
 }

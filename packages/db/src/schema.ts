@@ -33,6 +33,14 @@ export const messageRole = pgEnum("message_role", [
 export const agentRunStatus = pgEnum("agent_run_status", [
   "queued",
   "running",
+  // Paused mid-run because the agent called `AskUserQuestion` and no
+  // synchronous answer is available (R3, 2026-07-15, design.md "R3: Ask-user
+  // support"). Not terminal -- a `POST .../answer` submission enqueues a
+  // *resume* job for this same row, which flips status back to "running".
+  // Excluded from `AGENT_RUN_TIMEOUT_MS` bookkeeping: the run process has
+  // already exited by the time this status is set, so there is nothing left
+  // to time out until the resume job starts its own fresh budget.
+  "waiting_for_input",
   "done",
   "failed",
   "cancelled",
@@ -42,6 +50,14 @@ export const runEventType = pgEnum("run_event_type", [
   "thought",
   "tool_use",
   "tool_result",
+  // The question(s) an `AskUserQuestion` tool call asked, persisted the
+  // moment the run pauses (R3, 2026-07-15). Paired with "ask_user_answer"
+  // the same way "tool_use"/"tool_result" already pair up.
+  "ask_user_question",
+  // The user's submitted answer, persisted when the resume job starts
+  // processing (not when the API route enqueues it) -- see
+  // `apps/worker/src/processRun.ts`.
+  "ask_user_answer",
   "error",
   "done",
 ]);
@@ -136,6 +152,15 @@ export const agentRuns = pgTable(
     // across runs and only destroyed after being genuinely idle (see
     // `projects.active_sandbox_id` / `apps/worker/src/sandboxLifecycle.ts`).
     previewUrl: text("preview_url"),
+    // The Claude Agent SDK's resumable session id (R3, 2026-07-15,
+    // design.md "Schema changes"). Captured on every run's `init` message,
+    // not just ask-user ones -- cheap to always record, and it's what a
+    // `POST .../answer` resume job passes back in as `Options.resume` to
+    // continue the *same* SDK session (not a fresh one) after a
+    // `waiting_for_input` pause. Nullable: absent for runs that predate this
+    // column, and briefly null for a new run before its `init` message
+    // arrives.
+    sdkSessionId: text("sdk_session_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

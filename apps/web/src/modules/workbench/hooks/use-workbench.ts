@@ -12,9 +12,14 @@ import type {
   MessageWithRun,
   Project,
   SendMessageResponse,
+  SubmitAskUserAnswerResponse,
 } from "@/modules/workbench/types";
 
-const ACTIVE_STATUSES = new Set(["queued", "running"]);
+// "waiting_for_input" (R3, 2026-07-15) reconnects the SSE stream too -- a
+// page reload while a run is paused must still be able to observe the
+// resume once the user answers (this hook renders the answer chips, so it
+// needs the same live event stream any other in-progress run gets).
+const ACTIVE_STATUSES = new Set(["queued", "running", "waiting_for_input"]);
 
 export type UseWorkbenchOptions = {
   project: Project;
@@ -29,6 +34,8 @@ export type UseWorkbenchResult = {
   isSending: boolean;
   sendError: string | undefined;
   sendMessage: (content: string) => Promise<void>;
+  /** Submits an `AskUserQuestion` answer for the currently-tracked run (R3, 2026-07-15). See `ask-user-question-card.tsx`. */
+  answerQuestion: (toolUseId: string, answers: Record<string, string>) => Promise<void>;
 };
 
 /**
@@ -95,6 +102,19 @@ export function useWorkbench(options: UseWorkbenchOptions): UseWorkbenchResult {
           }
         }
 
+        if (parsed.type === "ask_user_question") {
+          // Non-terminal (R3, 2026-07-15) -- the run paused, not finished:
+          // deliberately does NOT close `source`. The same `runId`'s events
+          // keep flowing over this same SSE connection once the user
+          // answers and the resume job starts (same `agent_runs` row, same
+          // Redis channel, see `packages/queue/src/resumeEnqueue.ts`).
+          setRun((prev) => (prev && prev.id === runId ? { ...prev, status: "waiting_for_input" } : prev));
+        }
+
+        if (parsed.type === "ask_user_answer") {
+          setRun((prev) => (prev && prev.id === runId ? { ...prev, status: "running" } : prev));
+        }
+
         if (parsed.type === "done") {
           const status = parsed.payload.status === "failed" ? "failed" : "done";
           setRun((prev) => (prev && prev.id === runId ? { ...prev, status } : prev));
@@ -145,5 +165,32 @@ export function useWorkbench(options: UseWorkbenchOptions): UseWorkbenchResult {
     [project.slug, connectToRun],
   );
 
-  return { messages, run, events, isSending, sendError, sendMessage };
+  const answerQuestion = useCallback(
+    // `toolUseId` isn't sent to the API route (the server derives it from
+    // the run's persisted `ask_user_question` event, see
+    // `validateAskUserAnswer`) -- kept in this hook's own signature only to
+    // match `AskUserQuestionCard`'s `onAnswer` callback shape.
+    async (_toolUseId: string, answers: Record<string, string>) => {
+      if (!run) {
+        return;
+      }
+      const response = await fetch(`/api/projects/${project.slug}/runs/${run.id}/answer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answers }),
+      });
+      const data: SubmitAskUserAnswerResponse = await response.json();
+      if (!data.success) {
+        throw new Error(data.error);
+      }
+      // No local state update beyond this -- the resume job's `ask_user_answer`
+      // run_event (already flipping `run.status` back to "running" above)
+      // and every subsequent event arrive over the *same* still-open SSE
+      // connection (see `connectToRun`'s doc comment on the `ask_user_question`
+      // case), so there is nothing else to reconcile here.
+    },
+    [project.slug, run],
+  );
+
+  return { messages, run, events, isSending, sendError, sendMessage, answerQuestion };
 }

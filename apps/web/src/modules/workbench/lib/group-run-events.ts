@@ -1,4 +1,4 @@
-import type { RunEventMessage } from "@atoms/shared";
+import type { AskUserQuestion, RunEventMessage } from "@atoms/shared";
 
 /**
  * A single row in the collapsible step timeline (design.md §3,
@@ -10,6 +10,15 @@ import type { RunEventMessage } from "@atoms/shared";
  *   arrives) fills in `result` on that same step rather than creating a
  *   new one.
  * - Each `error` event becomes its own step.
+ * - An `ask_user_question` event becomes a step immediately (`answers:
+ *   undefined`, i.e. "awaiting the user"); the matching `ask_user_answer`
+ *   event (if/when it arrives, once the user submits via the workbench UI
+ *   and the resume job starts, see `apps/worker/src/processRun.ts`) fills in
+ *   `answers` on that same step, the same pairing pattern as `tool`/
+ *   `tool_result` above. A run only ever has one unanswered
+ *   `ask_user_question` step at a time -- the run pauses immediately after
+ *   asking, so nothing else can happen (and no new `ask_user_question` can
+ *   arrive) until it's answered.
  * - `done` events do not produce a step -- they only describe the overall
  *   run's terminal status, which the caller (`RunStepTimeline`) surfaces
  *   via its own `status` prop, not as a timeline entry.
@@ -23,7 +32,14 @@ export type RunStep =
       input: Record<string, unknown>;
       result: { isError: boolean; summary: string } | undefined;
     }
-  | { kind: "error"; seq: number; message: string; stderr?: string };
+  | { kind: "error"; seq: number; message: string; stderr?: string }
+  | {
+      kind: "ask_user_question";
+      seq: number;
+      toolUseId: string;
+      questions: AskUserQuestion[];
+      answers: Record<string, string> | undefined;
+    };
 
 /**
  * Groups a run's flat, `seq`-ordered `RunEventMessage[]` into `RunStep[]`
@@ -110,6 +126,37 @@ export function groupRunEvents(events: RunEventMessage[]): RunStep[] {
           message: typeof payload.message === "string" ? payload.message : "error",
           stderr: typeof payload.stderr === "string" ? payload.stderr : undefined,
         });
+        break;
+      }
+      case "ask_user_question": {
+        const payload = event.payload;
+        steps.push({
+          kind: "ask_user_question",
+          seq: event.seq,
+          toolUseId: typeof payload.toolUseId === "string" ? payload.toolUseId : "",
+          questions: Array.isArray(payload.questions) ? (payload.questions as AskUserQuestion[]) : [],
+          answers: undefined,
+        });
+        break;
+      }
+      case "ask_user_answer": {
+        const payload = event.payload;
+        const answers =
+          payload.answers && typeof payload.answers === "object"
+            ? (payload.answers as Record<string, string>)
+            : {};
+        // Pair with the most recent unanswered `ask_user_question` step
+        // (there is at most one at any given time -- see the doc comment on
+        // `RunStep` above), searching from the end since it's always the
+        // latest one, not necessarily the last step overall (index-wise) if
+        // this event were ever replayed out of order.
+        for (let index = steps.length - 1; index >= 0; index -= 1) {
+          const candidate = steps[index];
+          if (candidate?.kind === "ask_user_question" && candidate.answers === undefined) {
+            steps[index] = { ...candidate, answers };
+            break;
+          }
+        }
         break;
       }
       case "done":

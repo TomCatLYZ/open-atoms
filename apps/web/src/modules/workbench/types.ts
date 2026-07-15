@@ -45,3 +45,6 @@ export type GetDeploymentResponse =
 export type CreateDeploymentResponse =
   | { success: true; deployment: Deployment }
   | { success: false; error: string };
+
+/** `POST /api/projects/[slug]/runs/[runId]/answer` response (R3, 2026-07-15). */
+export type SubmitAskUserAnswerResponse = { success: true } | { success: false; error: string };

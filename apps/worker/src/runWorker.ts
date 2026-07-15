@@ -27,7 +27,7 @@ export function startAgentRunWorker(options: { concurrency?: number } = {}): Sta
   const worker = new Worker<AgentRunJobData>(
     AGENT_RUN_QUEUE_NAME,
     async (job: Job<AgentRunJobData>) => {
-      await processAgentRun(job.data.runId, publisher);
+      await processAgentRun(job.data.runId, publisher, job.data.resumeAnswer);
     },
     {
       connection: createBullMqConnection(),

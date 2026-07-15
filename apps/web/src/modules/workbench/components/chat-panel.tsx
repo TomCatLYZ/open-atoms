@@ -16,7 +16,10 @@ type ChatPanelProps = {
 };
 
 function isRunActive(status: string | undefined): boolean {
-  return status === "queued" || status === "running";
+  // "waiting_for_input" (R3, 2026-07-15) also blocks a new chat message:
+  // the paused run needs an answer via its own chips first, not a fresh
+  // message racing a brand-new `agent_runs` row against it.
+  return status === "queued" || status === "running" || status === "waiting_for_input";
 }
 
 /**
@@ -62,7 +65,7 @@ function HistoricalRunTimeline({ message }: { message: MessageWithRun }) {
  * button) once the user scrolls away from the bottom (design.md §5).
  */
 export function ChatPanel({ project, workbench }: ChatPanelProps) {
-  const { messages, run, events, isSending, sendError, sendMessage } = workbench;
+  const { messages, run, events, isSending, sendError, sendMessage, answerQuestion } = workbench;
   const [draft, setDraft] = useState("");
   const active = isRunActive(run?.status);
   const steps = useMemo(() => groupRunEvents(events), [events]);
@@ -129,7 +132,12 @@ export function ChatPanel({ project, workbench }: ChatPanelProps) {
             // prop after mount once the run finishes, which Base UI's
             // Collapsible warns about (and does nothing with) since it only
             // reads `defaultOpen` on initialization.
-            <RunStepTimeline steps={steps} status={run?.status} defaultOpen={true} />
+            <RunStepTimeline
+              steps={steps}
+              status={run?.status}
+              defaultOpen={true}
+              onAnswerQuestion={answerQuestion}
+            />
           ) : null}
         </div>
         {isPinned ? null : (

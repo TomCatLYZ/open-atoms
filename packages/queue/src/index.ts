@@ -11,3 +11,4 @@ export * from "./redis";
 export * from "./modelDefaults";
 export * from "./enqueue";
 export * from "./deployEnqueue";
+export * from "./resumeEnqueue";

@@ -137,4 +137,91 @@ describe("groupRunEvents", () => {
       },
     ]);
   });
+
+  it("renders an ask_user_question with no answer yet as pending", () => {
+    const events: RunEventMessage[] = [
+      event(1, "thought", { text: "I need to know which auth method to use." }),
+      event(2, "ask_user_question", {
+        toolUseId: "tool-1",
+        questions: [
+          {
+            question: "Which auth method?",
+            header: "Auth",
+            multiSelect: false,
+            options: [
+              { label: "Email/password", description: "Classic form-based login." },
+              { label: "OAuth", description: "Sign in with a third-party provider." },
+            ],
+          },
+        ],
+      }),
+    ];
+
+    const steps = groupRunEvents(events);
+
+    expect(steps).toEqual([
+      { kind: "thought", seq: 1, text: "I need to know which auth method to use.", thinking: false },
+      {
+        kind: "ask_user_question",
+        seq: 2,
+        toolUseId: "tool-1",
+        questions: [
+          {
+            question: "Which auth method?",
+            header: "Auth",
+            multiSelect: false,
+            options: [
+              { label: "Email/password", description: "Classic form-based login." },
+              { label: "OAuth", description: "Sign in with a third-party provider." },
+            ],
+          },
+        ],
+        answers: undefined,
+      },
+    ]);
+  });
+
+  it("pairs a later ask_user_answer with its ask_user_question step, mirroring tool_use/tool_result", () => {
+    const events: RunEventMessage[] = [
+      event(1, "ask_user_question", {
+        toolUseId: "tool-1",
+        questions: [
+          {
+            question: "Light or dark theme?",
+            header: "Theme",
+            multiSelect: false,
+            options: [
+              { label: "Light", description: "Use a light theme." },
+              { label: "Dark", description: "Use a dark theme." },
+            ],
+          },
+        ],
+      }),
+      event(2, "ask_user_answer", { toolUseId: "tool-1", answers: { "Light or dark theme?": "Dark" } }),
+      event(3, "thought", { text: "Got it, using dark theme." }),
+    ];
+
+    const steps = groupRunEvents(events);
+
+    expect(steps).toEqual([
+      {
+        kind: "ask_user_question",
+        seq: 1,
+        toolUseId: "tool-1",
+        questions: [
+          {
+            question: "Light or dark theme?",
+            header: "Theme",
+            multiSelect: false,
+            options: [
+              { label: "Light", description: "Use a light theme." },
+              { label: "Dark", description: "Use a dark theme." },
+            ],
+          },
+        ],
+        answers: { "Light or dark theme?": "Dark" },
+      },
+      { kind: "thought", seq: 3, text: "Got it, using dark theme.", thinking: false },
+    ]);
+  });
 });
