@@ -2,6 +2,7 @@
   "name": "atoms",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "engines": {
     "node": ">=20.0.0",
     "pnpm": ">=9.0.0"
@@ -9,15 +10,27 @@
   "scripts": {
     "dev": "pnpm --filter @atoms/web dev",
     "build": "pnpm -r --if-present run build",
-    "lint": "pnpm -r --if-present run lint",
-    "typecheck": "pnpm -r --if-present run typecheck",
+    "lint": "pnpm -r --if-present run lint && eslint scripts",
+    "typecheck": "pnpm -r --if-present run typecheck && tsc --noEmit",
     "db:generate": "pnpm --filter @atoms/db generate",
-    "db:migrate": "pnpm --filter @atoms/db migrate"
+    "db:migrate": "pnpm --filter @atoms/db migrate",
+    "e2e": "tsx scripts/e2e.ts"
+  },
+  "dependencies": {
+    "@atoms/db": "workspace:*",
+    "@atoms/queue": "workspace:*",
+    "@atoms/sandbox": "workspace:*",
+    "@atoms/shared": "workspace:*",
+    "@supabase/supabase-js": "2.110.5",
+    "drizzle-orm": "0.45.2"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
+    "@types/node": "22.20.1",
+    "dotenv": "17.4.2",
     "eslint": "9.39.5",
     "globals": "17.7.0",
+    "tsx": "4.23.1",
     "typescript": "5.9.3",
     "typescript-eslint": "8.64.0"
   },

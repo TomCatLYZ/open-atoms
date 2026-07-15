@@ -1,0 +1,93 @@
+# Production-mode docker-compose (implement.md M6, design.md Rollout "阶段二"
+# target topology: web + worker + redis, one docker-compose stack per host).
+#
+# Scope of THIS session (see design.md "本次会话的执行范围" and prd.md's
+# 2026-07-15 note): this file is written to the standard that's ready to
+# `docker compose -f docker-compose.prod.yml up -d` on the eventual 阶段二
+# host (see design.md's Runbook step 4) -- but this session only runs it
+# *locally* to confirm the three services build and start correctly. No
+# domain / Cloudflare Tunnel / remote host is configured or touched here.
+#
+# Supabase (Postgres/Auth/Storage), the model provider (DeepSeek/Anthropic),
+# and E2B are all external managed services -- only redis needs to run as
+# part of this stack; web/worker reach the rest over the internet exactly
+# like they do in local `pnpm dev`.
+#
+# Usage:
+#   docker compose -f docker-compose.prod.yml up -d --build
+#   docker compose -f docker-compose.prod.yml ps
+#   docker compose -f docker-compose.prod.yml down
+#
+# Requires a real `.env` at the repo root (copy `.env.example` and fill in
+# credentials, same file `pnpm dev`/the smoke scripts use) -- docker compose
+# auto-loads it both for `${...}` substitution in this file (the two
+# `NEXT_PUBLIC_*` build args below) and, explicitly, as each service's
+# `env_file:`.
+
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        # Build-time only (inlined into the client bundle by Next.js -- see
+        # apps/web/Dockerfile's doc comment). Safe-to-expose values only.
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # Override the host-dev values from `.env` with the in-network
+      # redis service name/hostname (`.env`'s REDIS_URL points at
+      # `localhost`, which inside this container would mean "this
+      # container", not the `redis` service).
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "require('http').get('http://localhost:3000/api/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  worker:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    # No HTTP surface to probe (a BullMQ consumer process, not a server), so
+    # no `healthcheck:` here -- `restart: unless-stopped` plus the process
+    # exiting non-zero on a crash is the extent of this MVP's supervision.
+
+volumes:
+  redis-data:

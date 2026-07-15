@@ -1,5 +1,15 @@
 # E2B Sandbox Operations (`packages/sandbox`)
 
+## Convention: deleting a `projects` row must also delete its Storage objects
+
+Postgres cascades (`ON DELETE CASCADE`) only cover other Postgres rows (`messages`/`agent_runs`/`run_events`/`deployments`) — they do **not** touch Supabase Storage. A project's `snapshots` bucket object(s) and `deployments/{projectId}/...` prefix are addressed by `projectId`, not by a foreign key Postgres knows about, so nothing reclaims them automatically.
+
+This was a real, live bug (found by a check agent during M6, root-caused a "why are there orphan Storage prefixes with no owning project row" observation from an earlier milestone): `deleteProjectBySlugForOwner` only ran the DB delete, silently leaking that project's Storage objects on every real deletion, forever. Fixed by calling `deleteSnapshot`/`deleteDeploymentPrefix` (both best-effort — log and continue on failure, don't block the user-visible delete on a Storage hiccup) **before** the DB delete.
+
+**Rule**: any current or future code path that deletes a `projects` row (user-initiated delete, admin tooling, a cleanup script) must also delete that project's `snapshots` and `deployments` Storage objects. Do not assume "the DB row is gone" implies "the Storage objects are gone" — they never are, for any project, unless explicitly deleted.
+
+Import via `@atoms/sandbox/deployments` and `@atoms/sandbox/storage` subpath exports (not the package root) from `apps/web` — this avoids pulling the `e2b` SDK (and its dependency tree) into the web app's bundle just to call a Storage helper.
+
 ## Design Recap
 
 - `config.ts` resolves E2B connection (`E2B_API_KEY`, `E2B_BASE_URL` → SDK `domain` override) — this is the **only** place a sandbox endpoint env var is read. Any future CubeSandbox migration (design.md D3) changes only this file.

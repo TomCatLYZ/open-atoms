@@ -146,7 +146,7 @@ Supabase + E2B
 1. **主机准备**:腾讯云控制台申请香港区轻量应用服务器免费试用(个人新用户 1 个月,2核2G/3M带宽/200GB月流量),系统选 Ubuntu 22.04+,装 Docker + Docker Compose v2。
 2. **域名接入**:按上面"域名获取"任一方案拿到域名后,在 Cloudflare 加为 Zone(改 NS 或直接在 Cloudflare 购买则自动是 Zone)。
 3. **代码部署**:`git clone` 本仓库到主机,复制 `.env.example` 为 `.env` 并填入生产凭据(Supabase/E2B/DeepSeek,与本地开发环境凭据分离,不要复用同一 Supabase 项目——建议为阶段二单独建一个 Supabase 项目,或至少确认迁移已在生产项目上跑过)。
-4. **启动服务**:`docker-compose -f docker-compose.prod.yml up -d`(见 M6 产出的 compose 文件)。
+4. **启动服务**:`docker-compose -f docker-compose.prod.yml up -d`(见 M6 产出的 compose 文件;镜像内以非 root 用户 `node`(uid 1000)运行,`Dockerfile` 里 `WORKDIR` 建目录后需要显式 `chown`,`COPY --chown` 不会重新 chown 一个已存在的目录项,踩过这个坑,细节见 implement.md M6 记录)。
 5. **DNS + Tunnel**:主机上 `cloudflared tunnel login` → `cloudflared tunnel create atoms-prod` → `cloudflared tunnel route dns atoms-prod <domain>` → 配置 `ingress` 指向本机 `apps/web` 监听端口 → `cloudflared service install` 常驻。
 6. **验证**:公网域名访问登录/建项目/对话生成/预览/发布全流程,确认 SSE 正常(浏览器 Network 面板看 `/api/runs/*/events` 是 `eventsource` 类型且持续接收)。
 7. **回滚**:任何阶段失败,`docker-compose down`,本机(阶段一)方案不受影响,可继续用本机验证。

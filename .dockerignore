@@ -1,0 +1,45 @@
+# Docker build context excludes (implement.md M6). Applies to every
+# Dockerfile in this repo -- both `apps/web/Dockerfile` and
+# `apps/worker/Dockerfile` build from the repo root as context (a pnpm
+# monorepo needs the root `pnpm-workspace.yaml`/`pnpm-lock.yaml` plus every
+# workspace package, not just the one app being built).
+#
+# NOTE: `templates/vite-react` is intentionally NOT ignored below (minus its
+# own `node_modules`) -- `apps/worker` reads it at runtime as the seed source
+# for brand-new project sandboxes (see `packages/sandbox/src/template.ts`'s
+# `resolveTemplateSourceDir()`, which resolves a path relative to its own
+# location, i.e. `<repo-root>/templates/vite-react`).
+
+node_modules
+**/node_modules
+.next
+**/.next
+dist
+**/dist
+build
+**/build
+out
+**/out
+.turbo
+**/*.tsbuildinfo
+
+.git
+.gitignore
+
+# Env files: never bake secrets into an image layer. Runtime config is
+# injected via docker-compose's `env_file:`/`environment:` instead (see
+# docker-compose.prod.yml).
+.env
+.env.*
+!.env.example
+!templates/vite-react/.env.example
+
+# Editor/OS
+.DS_Store
+*.swp
+*.log
+
+# Trellis workflow / agent tooling -- not needed at runtime.
+.trellis
+.claude
+AGENTS.md

@@ -7,16 +7,44 @@ settings:
 importers:
 
   .:
+    dependencies:
+      '@atoms/db':
+        specifier: workspace:*
+        version: link:packages/db
+      '@atoms/queue':
+        specifier: workspace:*
+        version: link:packages/queue
+      '@atoms/sandbox':
+        specifier: workspace:*
+        version: link:packages/sandbox
+      '@atoms/shared':
+        specifier: workspace:*
+        version: link:packages/shared
+      '@supabase/supabase-js':
+        specifier: 2.110.5
+        version: 2.110.5
+      drizzle-orm:
+        specifier: 0.45.2
+        version: 0.45.2(postgres@3.4.9)
     devDependencies:
       '@eslint/js':
         specifier: 9.39.5
         version: 9.39.5
+      '@types/node':
+        specifier: 22.20.1
+        version: 22.20.1
+      dotenv:
+        specifier: 17.4.2
+        version: 17.4.2
       eslint:
         specifier: 9.39.5
         version: 9.39.5(jiti@2.7.0)
       globals:
         specifier: 17.7.0
         version: 17.7.0
+      tsx:
+        specifier: 4.23.1
+        version: 4.23.1
       typescript:
         specifier: 5.9.3
         version: 5.9.3

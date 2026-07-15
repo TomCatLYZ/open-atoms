@@ -1,6 +1,8 @@
 import { eq } from "drizzle-orm";
 import { getDb, projects, type Project } from "@atoms/db";
 import { generateSlugCandidate, isPostgresUniqueViolation, withUniqueSuffix } from "@atoms/shared";
+import { buildSnapshotStorageKey, deleteSnapshot } from "@atoms/sandbox/storage";
+import { deleteDeploymentPrefix } from "@atoms/sandbox/deployments";
 
 const MAX_SLUG_ATTEMPTS = 5;
 
@@ -114,6 +116,43 @@ export async function deleteProjectBySlugForOwner(
     return { success: false, error: "Project not found" };
   }
 
+  // Clean up this project's object storage BEFORE dropping the DB row
+  // (check-agent fix, 2026-07-15): the DB delete only cascades to other
+  // *Postgres* tables (messages/agent_runs/run_events/deployments, see
+  // packages/db/src/schema.ts's `onDelete: "cascade"` FKs) -- it has no way
+  // to reach into Supabase Storage. Before this fix, every real project
+  // deletion permanently orphaned its `snapshots`/`deployments` bucket
+  // objects (no `projects` row would ever again reference that project id,
+  // so nothing would ever clean them up) -- this is exactly the kind of
+  // "orphan storage prefix with no matching project row" that M6's
+  // self-check found and deleted by hand for a handful of old milestone
+  // test projects; left unfixed, it would keep recurring for every real user
+  // who deletes a project going forward. Both calls are deliberately
+  // best-effort (log-and-continue, not abort-the-whole-deletion): a project
+  // that never published or never ran an agent won't have anything to
+  // delete (not an error), and a genuine Storage-side failure (e.g. a
+  // transient Supabase outage) is judged rarer/lower-severity than leaving a
+  // user permanently unable to delete a project through no fault of their
+  // own -- consistent with this codebase's existing best-effort pattern for
+  // sandbox cleanup (see `cleanupIdleProjectSandboxes`'s doc comment). A
+  // failure here still surfaces in server logs for manual follow-up.
+  await deleteSnapshot(buildSnapshotStorageKey(project.id)).catch((error: unknown) => {
+    console.warn(`[projects] failed to delete snapshot for project ${project.id}:`, error);
+  });
+  await deleteDeploymentPrefix(project.id).catch((error: unknown) => {
+    console.warn(`[projects] failed to delete deployment objects for project ${project.id}:`, error);
+  });
+
+  // Note: this deliberately does NOT try to destroy `project.activeSandboxId`
+  // here -- doing so would require importing `@atoms/sandbox`'s main entry
+  // point (and therefore the `e2b` SDK) into `apps/web`, which every other
+  // read-only path in this file/`snapshot-files.ts` has intentionally
+  // avoided (see those modules' comments). This is an acceptable tradeoff,
+  // not a leak: every sandbox is created/resumed with an explicit `timeoutMs`
+  // (see `apps/worker/src/sandboxLifecycle.ts`'s doc comment), so E2B itself
+  // reclaims it within `SANDBOX_IDLE_TIMEOUT_MS` (default 30 minutes) even if
+  // this worker-side project row disappears before `cleanupIdleProjectSandboxes`
+  // ever revisits it.
   const db = getDb();
   await db.delete(projects).where(eq(projects.id, project.id));
   return { success: true };

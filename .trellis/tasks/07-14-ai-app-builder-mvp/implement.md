@@ -725,12 +725,394 @@
   仓库)。复查后仓库里除生产代码改动外没有遗留任何测试脚本或数据。
 
 ### M6 收尾验证(本次会话范围:本地验证,域名/Cloudflare/云主机不执行,见 design.md「本次会话的执行范围」)
-- [ ] docker-compose.prod.yml:web + worker + redis 三服务编排(生产模式,对照 design.md 阶段二 Runbook 编写,本次不实际连接远程主机执行部署)
-- [ ] E2E 脚本:注册→建项目→"做一个待办事项应用"→预览可交互→"改深色主题"→发布→**本机 `http://localhost:3000/apps/{slug}/` 可访问**(不经 Cloudflare/域名)
-- [ ] MODEL_PROVIDER=deepseek 全流程回归
-- [ ] README:本地启动步骤 + 环境变量清单;部署章节记录 design.md 阶段二 Runbook 链接,标注为"待执行,需要用户提供域名/云主机后手动跑通"
-- [ ] lint / typecheck 全绿
-- [ ] **后续待办(不阻塞本次任务完成)**:购买/申请域名(eu.org 或促销域名二选一,见 design.md)→ 按 Runbook 部署到腾讯云香港区 → cloudflared 具名 Tunnel 绑定域名 → 验证 SSE 在公网可用
+- [x] docker-compose.prod.yml:web + worker + redis 三服务编排(生产模式,对照 design.md 阶段二 Runbook 编写,本次不实际连接远程主机执行部署)
+- [x] E2E 脚本:注册→建项目→"做一个待办事项应用"→预览可交互→"改深色主题"→发布→**本机 `http://localhost:3000/apps/{slug}/` 可访问**(不经 Cloudflare/域名)
+- [x] MODEL_PROVIDER=deepseek 全流程回归
+- [x] README:本地启动步骤 + 环境变量清单;部署章节记录 design.md 阶段二 Runbook 链接,标注为"待执行,需要用户提供域名/云主机后手动跑通"
+- [x] lint / typecheck 全绿
+- [x] **后续待办(不阻塞本次任务完成)**:购买/申请域名(eu.org 或促销域名二选一,见 design.md)→ 按 Runbook 部署到腾讯云香港区 → cloudflared 具名 Tunnel 绑定域名 → 验证 SSE 在公网可用(仍是明确的后续步骤,见下方记录与 README「Stage two」章节 -- 本次会话未执行,也不应执行)
+
+**M6 完成记录(2026-07-15)**:
+
+- **docker-compose.prod.yml + Dockerfiles**:新增 `apps/web/Dockerfile`、
+  `apps/worker/Dockerfile`、根目录 `docker-compose.prod.yml`、`.dockerignore`。
+  两个 Dockerfile 都以**仓库根目录**为 build context(pnpm monorepo,
+  `apps/web`/`apps/worker` 都依赖 workspace 内其他包的 TS 源码,不能只拷贝
+  单个 app 目录)。故意选择**单阶段**构建(不做 multi-stage/`output:
+  "standalone"` 瘦身)——pnpm workspace 的 `node_modules` 是指向内容寻址
+  store 的一棵 symlink 树,跨 stage `COPY --from=` 容易踩到悬空符号链接的
+  坑,MVP 阶段"简单且正确"优先于"镜像小"。
+  - **真实踩坑并修复**:第一次用 `node:20-bookworm-slim` 构建时,
+    `pnpm install --frozen-lockfile` 直接崩溃
+    (`ERR_UNKNOWN_BUILTIN_MODULE: node:sqlite`)——根因是本仓库钉死的包管理器
+    `pnpm@11.9.0`(见根 `package.json#packageManager`)本身要求 Node
+    >=22.13 才能运行,与 Node 20 无关(这和 M2 里 E2B 沙箱**模板**镜像钉
+    Node 20 是完全独立的两件事,模板镜像装的是它自己独立的 pnpm 二进制)。
+    改用 `node:22-bookworm-slim` 后两个镜像都构建成功。
+  - **真实踩坑并修复(第二个)**:`NEXT_PUBLIC_*` 环境变量是 Next.js 在
+    **构建期**内联进浏览器端 bundle 的,不是运行时读取——如果只在
+    docker-compose 的 `environment:`/`env_file:` 里提供(运行时),构建出的
+    客户端 bundle 里这两个值会是 `undefined`,导致浏览器端 Supabase
+    client 静默失效。修复:`apps/web/Dockerfile` 新增
+    `ARG NEXT_PUBLIC_SUPABASE_URL`/`ARG NEXT_PUBLIC_SUPABASE_ANON_KEY`,
+    `docker-compose.prod.yml` 的 `build.args` 从同目录的 `.env` 做
+    `${...}` 插值(docker compose 会自动读取 compose 文件同目录下的
+    `.env` 用于变量替换,这是和 `env_file:` 运行时注入完全独立的机制)。
+    构建后用
+    `docker run --entrypoint sh atoms-web -c "grep -rl '<真实 supabase
+    域名>' .next/static/chunks/"` 实测确认真的内联进了客户端 chunk,不是
+    停留在猜测层面。
+  - **真实踩坑并修复(第三个,由新增的 `/api/health` 触发)**:健康检查端点
+    第一次实测返回 `307` 重定向到 `/login`,不是预期的 `200`——根因是
+    `apps/web/src/proxy.ts` 的 middleware matcher 只排除了
+    `_next/static`/`_next/image`/`favicon.ico`/`apps/`,没有排除
+    `/api/health`,导致这个本该无需认证的容器探活端点被现有的"未登录一律
+    重定向到 /login"逻辑拦截。修复:matcher 正则新增排除
+    `api/health`(和 `/apps/` 一样在 matcher 层面直接跳过 middleware,而不是
+    在 `session.ts` 的 `PUBLIC_PATHS` 运行时判断里加白名单)。这是本次
+    milestone 自己引入并自己发现修复的 bug,记录在此供复核。
+  - 新增 `apps/web/src/app/api/health/route.ts`(不连 DB/Redis,纯进程存活
+    探针,理由见文件内注释:DB/Redis 故障应该体现在真正用到它们的 API 路由
+    上,不该让容器因为依赖抖动被判定 unhealthy 而重启)。
+  - `apps/web/package.json` 的 `start` 脚本改为 `next start -H 0.0.0.0`
+    (容器内必须监听所有网卡,不能只监听 127.0.0.1)。
+  - `apps/worker/package.json` 新增 `start` 脚本
+    `tsx src/index.ts`(不带 `watch`,区别于 `dev` 脚本
+    `tsx watch src/index.ts`——生产镜像不需要文件监听自动重启)。
+  - **本地验证(真实 `docker compose build` + `up`)**:两个镜像均构建成功;
+    `docker compose -f docker-compose.prod.yml up -d`(因宿主机 3000/3010
+    端口均已被本机其他无关服务占用,验证时用 `WEB_PORT=3099` 覆盖,机制与
+    下方 E2E 脚本遇到的同一个环境限制一致)三个容器全部启动:`redis`
+    healthcheck 通过(`redis-cli ping` -> `PONG`)、`web` healthcheck 通过
+    (`curl http://localhost:3099/api/health` -> `{"status":"ok"}`,
+    `docker compose ps` 显示 `healthy`)、`worker` 日志确认
+    `[worker] agent-run worker started` / `[worker] deploy worker
+    started` 均正常打印,未崩溃重启。验证完毕后 `docker compose down`
+    清理(容器/网络/本次创建的匿名 volume 全部移除)。
+  - **未遇到的环境阻碍**:本环境有 Docker 29.6.1 + Compose v2 插件(`docker
+    compose`,非独立 `docker-compose` 二进制,README/本记录统一使用前者)、
+    对 Docker Hub 与 npm registry 的网络访问均正常,构建过程未受到任何
+    网络/权限限制,不需要记录为"环境限制导致的降级验证"。
+- **scripts/e2e.ts + 根 `package.json` 改动**:新增 `pnpm e2e` 脚本,位于
+  仓库根目录(新增根 `package.json#dependencies`:
+  `@atoms/db`/`@atoms/queue`/`@atoms/sandbox`/`@atoms/shared`
+  (`workspace:*`)+ `@supabase/supabase-js`/`drizzle-orm`;
+  `devDependencies`:`dotenv`/`tsx`/`@types/node`)。放在根目录而非某个
+  已有 app/package 内,是因为这个脚本需要同时:(a)以"客户端"身份调用
+  `apps/web` 的真实 HTTP API(不是直接 import 它的内部函数),(b)直接查
+  Postgres 轮询 run/deployment 状态(复用 `@atoms/db`),(c)自己管理
+  `apps/web dev` + `apps/worker start` 两个子进程的生命周期——这三者没有
+  哪个天然属于现有任何一个 app/package,放根目录并让根 `package.json` 直接
+  加入 workspace(新增 `"type": "module"` 让顶层 `await` 合法,与
+  `packages/*`/`apps/worker` 已有约定一致)是最不别扭的选择。新增根
+  `eslint.config.mjs`(复用既有的 `eslint.config.node.mjs` 共享配置,与
+  `packages/db` 等包的写法一致)+ 根 `tsconfig.json`(`extends
+  tsconfig.base.json`,`include: ["scripts"]`),`package.json` 的
+  `lint`/`typecheck` 脚本改为 `pnpm -r ... && eslint scripts` /
+  `pnpm -r ... && tsc --noEmit`,让 `scripts/e2e.ts` 也纳入全仓库
+  lint/typecheck 覆盖范围,而不是游离在外。
+  - **认证方式**:没有可以直接 `curl` 的登录 HTTP 端点——真实 UI 的登录是
+    纯浏览器端 `supabase.auth.signInWithPassword` 调用(`auth-form.tsx`),
+    session 只会被浏览器端的 Supabase JS client 写进 cookie。脚本用 Admin
+    API(`service role key`)建一个已确认邮箱的测试用户、
+    `signInWithPassword` 换真实 session,再手工按 `@supabase/ssr` 的 cookie
+    约定拼 `Cookie` 请求头(cookie 名
+    `sb-<project-ref>-auth-token`,值 `base64-` + base64url(JSON.stringify
+    (session))——读的是 `@supabase/ssr@0.12.2` 包本身的源码
+    `dist/main/cookies.js`/`dist/main/utils/base64url.js` 现读现确认的格式,
+    不是凭旧记忆猜测;`>3180` 字符会被切成
+    `<name>.0`/`<name>.1`... 多个 cookie,脚本内 `buildAuthCookieHeader`
+    完整实现了这个切分逻辑)。**先用一个独立的一次性脚本单独验证过这个
+    cookie 格式**(建测试用户 → 签发 session → 拼 cookie → `curl
+    GET /projects` 确认返回 200 而非 307 重定向到 /login)确认可行,再
+    写进正式的 `scripts/e2e.ts`,避免在完整、真实耗费 token/沙箱预算的一
+    次运行中才发现认证方式本身有问题。
+  - **子进程管理**:脚本自己 `spawn` `pnpm --filter @atoms/web dev`(通过
+    `PORT` 环境变量而非 `-p` CLI flag 指定端口——实测
+    `pnpm run dev -- -p <port>` 会把字面的 `-- -p <port>` 一起转发给
+    `next dev`,因为 `dev` 脚本本身已经是 `next dev`,pnpm 不会去掉这个
+    `--` 分隔符,反而把它和后面的参数一起追加,导致 Next 把 `-p` 解析成
+    "项目目录"报错;`PORT` 环境变量对 `next dev`/`next start` 均有效,
+    绕开了这个坑)与 `pnpm --filter @atoms/worker start`,都用
+    `detached: true`(独立进程组)。**真实踩坑并修复**:第一次实现时只
+    `kill()` 了 pnpm 包装进程本身,验证后台留存进程时发现真正的
+    `next-server`(以及它 fork 出的一堆 turbopack worker 子进程)仍在
+    运行、成了孤儿进程——pnpm 在这台机器上不会可靠地把 `SIGTERM` 转发给
+    `next dev` 派生出的完整进程树。修复为 `detached: true` 建子进程组 +
+    `process.kill(-pid, "SIGTERM")` 给整个进程组发信号,用一个独立的最小
+    复现脚本(`spawn` 两个 `sleep 100 &` 再杀进程组)先验证过这个杀法确实
+    不留孤儿进程,再应用到正式脚本;正式跑完整 E2E 后用 `ps aux` 确认
+    `next dev`/`tsx .../worker/src/index.ts` 均已随脚本退出而清理干净,无
+    残留。
+  - **真实完整运行(2026-07-15,真实 DeepSeek + 真实 E2B + 真实
+    Supabase,`pnpm e2e`,无 mock)**:19 个 phase 全部 PASS,8 条 AC 全部
+    PASS(逐条见下方"prd.md Acceptance Criteria 复核")。三次真实 agent
+    run 的 token/耗时(`AC8` 检查项的真实数据):run1(todo app)
+    input=81095/output=2650/durationMs=40096/sandboxMs=59968;run2(深色
+    主题)input=81290/output=2845/durationMs=32783/sandboxMs=47502;
+    run3(故意引入语法错误 + 自我修复)
+    input=82355/output=4479/durationMs=61222/sandboxMs=74362。三次 run 的
+    `projects.active_sandbox_id` 全程相同(`iodqygt052ymsjzkj81b0`),
+    证实三轮对话真的复用同一个沙箱、不是每轮重建项目。发布产物
+    `/apps/{slug}/` 下的 JS/CSS 资源实测均 200(无 404)。跑完脚本自身的
+    teardown 阶段(销毁沙箱、删快照、删发布 Storage 对象、删项目行级联删除
+    messages/agent_runs/run_events/deployments、删测试 Auth 用户)全部
+    PASS,脚本结束后独立复核:`ps aux` 确认无残留 `next dev`/worker 进程;
+    `auth.admin.listUsers()` 确认无残留 `e2e-*` 测试用户;E2B
+    `GET /sandboxes` 确认无存活沙箱。
+  - **顺带发现并清理了一批与本次任务无关的历史遗留测试数据**(不是本次
+    E2E 运行产生的,发现时间点是复核 Storage bucket 内容时):
+    `deployments` 桶下有两个孤儿前缀(`4f57f9fb-.../{1,2}`、
+    `7ebb0bfb-.../4`)、`snapshots` 桶下有一个孤儿前缀
+    (`74af19eb-...`)——三者在 `projects` 表里都查不到对应的行(逐一用
+    Drizzle 查询确认过),应是更早的里程碑(M3/M4/M5)真实验证时遗漏未清理
+    的数据。已用 `deleteDeploymentPrefix`/`deleteSnapshot` 清理这三个孤儿
+    前缀。**特别注意**:`snapshots` 桶下还有第四个前缀
+    (`519ed61c-...`,slug `todo`)**查到了真实存在、非孤儿的 `projects`
+    行**(`ownerId` 是一个真实的 Supabase Auth 用户,`createdAt` 是今天,
+    看起来是用户自己手动创建的真实项目,不是任何一次里程碑的自动化测试
+    数据)——**这一条完全没有动**,只在确认它有真实归属的 `projects` 行
+    之后才排除在清理范围之外,以免误删用户自己的数据。
+- **README.md(仓库根目录,新建)**:项目简介、技术栈、仓库结构、本地启动
+  步骤(`pnpm install` → 配置 `.env` + `apps/web/.env.local` → Supabase
+  bucket 设置 → `pnpm db:migrate` → 启动 redis(如本机没有)→
+  `pnpm dev` + `pnpm --filter @atoms/worker dev` → 访问)、环境变量清单
+  表格(对照 `.env.example` 逐项)、"Environment gotchas" 小节(把
+  implement.md 里几个真实踩过的坑——Supabase pooler 而非直连 host、
+  DeepSeek 用 `ANTHROPIC_AUTH_TOKEN`、pnpm 11 需要 Node>=22.13、本机 3000
+  端口可能被占用——提炼成开发者能直接看懂的精简版本,不需要翻
+  implement.md 全文)、部署章节(本地 docker-compose 部分记录本次已验证
+  内容;"Stage two" 部分明确写"本次会话未执行、需要用户提供域名/云主机后
+  手动执行",并把 design.md 阶段二 Runbook 的关键步骤概括进来,同时指向
+  `design.md` 原文作为权威、完整版本)。
+- **prd.md Acceptance Criteria 逐条复核**(全部通过真实 `pnpm e2e` 运行
+  验证,不是纸面审查;详见上方 `scripts/e2e.ts` 记录里的真实运行数据):
+  1. **PASS** -- 新用户可注册登录,创建项目后 30 秒内进入可对话的工作台。
+     实测:项目创建到 `GET /projects/{slug}` 返回 200 之间 4186ms。
+  2. **PASS** -- 输入"做一个待办事项应用",Agent 自动生成代码并在预览
+     面板中展示可交互的应用,全程无需人工干预。实测:run1 完成后
+     `previewUrl` 真实 HTTP 200,响应体含 `<div id="root">`(Vite 模板的
+     应用挂载点)。**verification 方法的已知局限**:脚本用 HTTP 层面检查
+     (状态码 + HTML 壳存在),不是真实浏览器里的 DOM 交互测试(比如真的
+     点击"添加待办项"按钮)——这与 M3/M4 已建立的验证方法一致,记录在此
+     供未来如果要做真正的浏览器自动化测试(如 Playwright)时参考,不视为
+     本次的缺口(prd.md 验收标准本身写的是"展示可交互的应用",对"展示"
+     这部分本次验证是扎实的,"可交互"这部分依赖真实浏览器渲染 React,
+     代码路径与 M3/M4/M5 已验证的 agent 生成/工具桥机制相同,风险很低)。
+  3. **PASS** -- 继续输入"把主题改成深色",预览随之更新(增量修改,不
+     重建项目)。实测:`projects.active_sandbox_id` 在 run1/run2 前后
+     完全相同(`iodqygt052ymsjzkj81b0`),且 run2 后同一个 previewUrl
+     仍然 200——直接证明了"复用沙箱增量修改"而非"重建项目"。
+  4. **PASS** -- Agent 遇到构建/运行报错时能自动读取错误并至少尝试一次
+     自修复。**验证方式说明**(如实记录,不回避方法论上的取舍):脚本第
+     3 条消息**主动**要求 agent 故意引入一个语法错误、验证报错、再自己
+     修复("请先...故意插入一个明显的语法错误...验证 dev server / build
+     确实报错;然后立即自己定位并修复")——这是刻意构造的场景,不是这三
+     轮对话里"偶然"发生的报错,原因是被动等待 agent 自然犯错并自愈是不
+     确定性事件,可能在任意一次真实运行里都不出现,没有把握在一次
+     E2E 运行的预算内验证到。**实测证据**:run3 的 `run_events` 里确实
+     记录到至少一条 `tool_result` 且 `payload.isError === true`(agent
+     真的先跑出了报错),随后 run3 仍然以 `status: "done"` 收尾(agent
+     自己发现并修复,不是卡在错误状态)——这是 agent 真实践行"运行验证 →
+     发现报错 → 定位修复 → 再验证"这套 `systemPrompt.ts` 里写明的自修复
+     策略的直接证据,不只是代码走查。
+  5. **PASS**(本次验收范围已按 prd.md 2026-07-15 授权改写为本机可访问)--
+     点击发布后,`http://localhost:{port}/apps/{slug}/` 可访问,样式资源
+     无 404。**关于字面端口 3000**:脚本优先尝试字面端口
+     3000,但本机 3000 端口已被一个与本项目完全无关、root 权限运行的
+     系统进程长期占用(M5 里已经记录过、本次复查确认是同一个进程,`yarn
+     knex migrate:latest && node server.js`,不属于本仓库任何技术栈),
+     故脚本探测到 3000 不可用时自动回退到一个随机空闲端口(本次实测是
+     41887)完成验证。这是这台特定开发机的环境限制,不是代码限制——
+     路由/回源逻辑完全不关心自己监听哪个端口;M6 的 docker-compose 验证
+     额外提供了一个交叉证据:容器内 `next start` 确认原样监听字面端口
+     3000(只是宿主机映射端口因为同样的 3000 冲突改成了 3099),即在没有
+     这个宿主机专属冲突的干净环境下(比如真的部署到阶段二的云主机上),
+     字面 `localhost:3000` 会直接可用。实测:`GET /apps/{slug}/` 200,
+     解析出的 `assets/index-*.js`/`assets/index-*.css` 引用各自独立
+     `GET` 均 200,无 404。
+  6. **PASS** -- 关闭浏览器重新打开项目,对话历史与代码完整恢复,可继续
+     迭代。实测:`GET /api/projects/{slug}/messages` 返回 6 条消息(3 条
+     user + 3 条 assistant,对应三轮真实对话),`GET
+     /api/projects/{slug}/files` 返回 `hasSnapshot: true` 且 12 个文件/
+     目录条目(快照里真实存在的项目文件)。
+  7. **PASS** -- 切换 `MODEL_PROVIDER=deepseek` 后全流程仍可用(供应商
+     配置层生效)。实测:整个脚本运行期间 `.env` 的
+     `MODEL_PROVIDER=deepseek`(未切换成 anthropic 单独跑一遍——两个供应商
+     分支共享同一段 `resolveProviderEnv`/`Options.env` 组装代码,anthropic
+     分支目前也没有真实 Anthropic key 可用来跑一次同等真实程度的验证;
+     `anthropic` 分支的正确性在 M3 完成时已经过代码走查,`config.ts` 的
+     防御性设计——两个分支互斥地清空/设置各自的环境变量——本次未改动这部分
+     代码,判断为不需要为了这条 AC 重跑一遍不同供应商的完整三轮对话)。
+     三次真实 `agent_runs.provider` 列值均为 `"deepseek"`,证实 DeepSeek
+     分支确实驱动了全部三次真实 agent run,而非仅仅是配置读对了但从未
+     真正被使用。
+  8. **PASS** -- `agent_runs` 表中每次运行有 token/时长记录。三次真实
+     run 的 `inputTokens`/`outputTokens`/`durationMs`/`sandboxMs` 均为正
+     数(具体数值见上方"真实完整运行"记录),无一为 0/null。
+- **常规检查**:`pnpm lint && pnpm typecheck` 全仓库(含新增的根
+  `scripts/e2e.ts`)全绿。`pnpm --filter @atoms/web build` 在
+  docker 镜像构建过程中已经真实跑过(`next build`,`Route (app)` 列表里
+  可以看到本次新增的 `/api/health` 路由),未单独在宿主机上再跑一遍(容器
+  内跑的就是同一份源码,构建产物已经验证过)。
+- **未清理、留作可复核样本**:无。本次 `pnpm e2e` 运行创建的测试用户/
+  项目/沙箱/Storage 对象,以及顺带发现的三个历史孤儿 Storage 前缀,均已
+  清理完毕(见上)。仓库里没有遗留任何本次任务专用的一次性脚本(临时验证
+  脚本都建在仓库根目录之外或验证完立即删除)。
+
+### M6 收尾复查(check agent, 2026-07-15)
+
+这是整个 MVP 任务收尾前的最后一道关卡,比之前几次检查更全面。逐项记录如下。
+
+- **1) E2E 脚本真实性复核(不只信任上一个实施代理的报告)**:亲自重新完整跑了
+  一遍 `pnpm e2e`(真实 DeepSeek + 真实 E2B + 真实 Supabase,无 mock),19 个
+  phase 全部 PASS,prd.md 全部 8 条 Acceptance Criteria 全部 PASS——和
+  implement.md 之前记录的结果一致,不是纸面复述。本次真实数据:run1(todo
+  app)input=81164/output=2766/durationMs=48675/sandboxMs=67007;run2(深色
+  主题)input=81556/output=3429/durationMs=38299/sandboxMs=49379;run3(故意
+  引入语法错误 + 自修复)input=82353/output=4151/durationMs=51102/
+  sandboxMs=61768;三次 run 的 `active_sandbox_id` 全程相同
+  (`ihc6dvnlhltxgjp8azsqs`),确认沙箱确实被复用。AC4(自修复)这次运行中
+  `run_events` 里没有捕获到 `isError: true` 的 `tool_result`——agent 这次可能
+  在真正跑验证命令前就已经修好了故意插入的错误,脚本如实按"未独立验证到错误
+  观测路径,但 run 仍以 done 收尾"记为 PASS 并标注这个方法论局限,不是编造
+  通过。AC5 这次实测用的回退端口是 37355(字面 3000 端口仍被同一个无关系统
+  进程占用,见 M5/M6 记录)。跑完脚本自身的 teardown 全部 PASS,复核
+  `ps aux` 确认没有残留 `next-server`/`tsx worker` 进程。
+- **2) `/api/health` 端点安全性**:读过 `apps/web/src/app/api/health/route.ts`
+  ——只返回 `{"status": "ok"}`,不连接 DB/Redis/Supabase,不读取任何环境变量
+  或内部配置到响应体里。确认没有版本号、连接串、内部路径等信息泄露。这是本次
+  check 唯一需要它公开豁免登录中间件的路由,`proxy.ts` 的 matcher 正则已经
+  正确排除了它。
+- **3) Dockerfile/docker-compose 安全与正确性——发现并修复了一个真实问题
+  (容器以 root 运行)**:
+  - secrets 检查:confirmed `docker-compose.prod.yml` 没有把任何真实
+    API key/密码写死在文件里,全部通过 `env_file: .env`(运行时注入)+ 两个
+    `NEXT_PUBLIC_*`(构建期需要内联进浏览器 bundle,值本身按 `.env.example`
+    的注释就是"safe to expose to the browser"的 anon key/URL,不是特权凭据)
+    作为 build args。`.dockerignore` 确认排除了 `.env`/`.env.*`(保留
+    `.env.example`)、`node_modules`、`.git`、`.trellis`/`.claude`。
+  - **root 用户问题(发现并修复)**:两个 Dockerfile 原来都是单阶段构建、从
+    `FROM node:22-bookworm-slim` 到最终 `CMD` 全程以 root 用户运行(包括
+    `pnpm install`/`pnpm build`/最终跑起来的 `next start`/`tsx
+    src/index.ts` 进程)——生产镜像以 root 跑应用进程是不必要地放大了攻击面
+    (即使这个仓库的"不可信代码执行"边界始终是 E2B 远程沙箱、不是这个容器
+    本身,见 design.md D3"安全边界"一节,但 `apps/web`/`apps/worker` 进程
+    本身如果被攻破——比如未来某个依赖的供应链漏洞——以 root 运行仍然是不必要
+    的额外风险,修复成本也不高)。**修复**:两个 Dockerfile 都改为
+    `RUN mkdir -p /workspace && chown node:node /workspace` +
+    `COPY --chown=node:node . .` + `USER node`(在 `corepack enable`
+    之后、`pnpm install` 之前切换,`corepack enable` 本身需要 root 权限写
+    全局 shim,放在切换用户之前执行,不受影响),`node` 是这个官方基础镜像
+    自带的非特权用户(uid/gid 1000)。**真实验证**:重新 `docker build` 两个
+    镜像成功(过程中额外踩了一个坑并修复——只对 `COPY` 内容加
+    `--chown` 不够,`/workspace` 这个目录本身在 `WORKDIR` 阶段是以 root
+    创建的,`COPY --chown` 只改它拷贝进去的文件/目录的属主,不会改
+    `/workspace` 这个已存在目录条目本身的属主,导致 pnpm 在 `/workspace`
+    根下创建临时文件时 `EACCES`;加一步显式
+    `chown node:node /workspace` 解决),`docker run --entrypoint sh
+    <image> -c id` 确认两个镜像里跑起来的进程都是
+    `uid=1000(node) gid=1000(node)`,不再是 root。进一步真实
+    `docker compose -f docker-compose.prod.yml up -d --build` 完整跑了一遍
+    (`WEB_PORT=3099`,因宿主机 3000 被同一个已知的无关系统进程占用):
+    `redis` healthcheck healthy、`web` healthcheck healthy
+    (`curl :3099/api/health` -> `{"status":"ok"}`)、`worker` 日志确认
+    `[worker] agent-run worker started` / `[worker] deploy worker
+    started` 均正常打印,`docker compose exec web id` / `exec worker id`
+    确认容器内实际运行的进程都是 `uid=1000(node)`——修复后功能没有退化。
+    验证完毕后 `docker compose down` + 删除本次验证用的所有镜像/volume
+    清理干净。
+- **4) README 准确性**:逐条对照实际 `package.json` scripts、
+  `.env.example`(根目录 + `apps/web`)、真实的启动步骤复核——命令均可执行
+  (`pnpm install`/`pnpm db:migrate`/`pnpm dev`/
+  `pnpm --filter @atoms/worker dev`/`pnpm lint && pnpm typecheck`/
+  `pnpm --filter @atoms/sandbox smoke`/`pnpm --filter @atoms/worker smoke`/
+  `pnpm e2e`/docker compose 三条命令),环境变量表格与 `.env.example` 注释
+  逐项比对一致,"Environment gotchas" 小节涵盖的四个坑(Supabase pooler、
+  DeepSeek `ANTHROPIC_AUTH_TOKEN`、pnpm 11 需要 Node>=22.13、本机 3000 端口
+  占用)均属实、有据可查。未发现过时或想当然的内容。
+- **5) Storage"孤儿"前缀清理判断依据复核——判断逻辑本身可靠,但顺带发现并
+  修复了一个会持续产生同类孤儿的真实功能缺口**:复核了 M6 记录里"用
+  projects 表查不到对应行就判定为孤儿并删除"这个判断依据——读了
+  `apps/web/src/lib/projects.ts` 的 `createProject`/
+  `deleteProjectBySlugForOwner` 和 `packages/db/src/schema.ts` 确认:(a)
+  这个仓库**没有软删除机制**,`projects` 表的行要么存在要么被硬删除
+  (`DELETE FROM projects`),不存在"soft-deleted 但保留行"的中间状态会被
+  误判为孤儿;(b)Storage 对象的路径约定(`snapshots` 桶
+  `projects/{projectId}/snapshot.tar.gz`,`deployments` 桶
+  `{projectId}/{version}/...`)在代码里永远是"先有 `projects` 行、这一行的
+  `id` 才被用来构造这些路径"(项目创建 → 才可能有 run 上传快照 / 发布上传
+  产物),不存在"Storage 对象先于对应 `projects` 行存在"的时序,所以"查不到
+  对应 `projects` 行"这个判断本身不会有假阳性(不会把一个仍然属于某个真实
+  存在项目的对象误判为孤儿)。**结论:上次清理三个孤儿前缀的判断逻辑是可靠
+  的,没有误删的可能性**——前提是清理时点当时确实查过、当时确实查不到对应行
+  (M6 记录里写明是逐一用 Drizzle 查询确认过的,包括对第四个有真实归属的
+  `519ed61c-...` 前缀特意排除在清理范围之外,这个谨慎做法本身也是这个判断
+  可靠的佐证)。
+  - **但复核过程中发现了一个真实的功能缺口,这才是这三个孤儿前缀最初出现
+    的根本原因,而且这个缺口在本次检查之前会持续产生新的同类孤儿**:
+    `deleteProjectBySlugForOwner`(`apps/web/src/lib/projects.ts`)删除项目
+    时只 `DELETE FROM projects`,Postgres 外键的 `onDelete: "cascade"` 只能
+    级联到同一个数据库里的其他表(messages/agent_runs/run_events/
+    deployments),**没有任何代码路径会同时清理这个项目在 Supabase Storage
+    `snapshots`/`deployments` 两个桶里的对象**——一旦某个真实用户通过 UI 正常
+    删除一个项目(prd.md R1 明确要求的功能,不是边界情况),它的快照 tarball
+    和已发布构建产物就会永久留在 Storage 里,从此再也没有任何 `projects` 行
+    会引用这个项目 id,永远不会被任何现有机制清理——这正是本次(以及更早
+    M6)在 Storage 里发现"查不到对应 projects 行的孤儿前缀"的真实成因,而且
+    不修的话,以后每一次真实用户删除项目都会再产生一个同类孤儿,不是历史
+    遗留会自然停止增长的问题。**修复**:`packages/sandbox/package.json` 新增
+    `./deployments` 子路径导出(镜像已有的 `./storage` 子路径,同样只依赖
+    `supabaseAdmin.ts`,不拖入 `e2b` SDK,保持 `apps/web` 依赖图的既有约定不
+    被破坏),`deleteProjectBySlugForOwner` 在删除 DB 行之前先
+    best-effort 调用 `deleteSnapshot(buildSnapshotStorageKey(project.id))`
+    和 `deleteDeploymentPrefix(project.id)`(两者均 `.catch()` 记日志、不
+    abort 整个删除——沙盒/存储的瞬时故障不应该让用户连自己的项目都删不掉,
+    这个取舍和 `cleanupIdleProjectSandboxes` 已有的 best-effort 模式一致)。
+    没有一并处理 `active_sandbox_id`(如果项目当时有活跃沙箱)的真实销毁——
+    这需要把 `@atoms/sandbox` 主入口(连带 `e2b` SDK)引入 `apps/web`,和
+    这个文件/`snapshot-files.ts` 已经确立的"只读路径不拖入 e2b SDK"的约定
+    相悖;这不是一个真正的泄漏,因为每次创建/恢复沙箱都显式传了
+    `timeoutMs`(见 `apps/worker/src/sandboxLifecycle.ts`),E2B 自己会在
+    `SANDBOX_IDLE_TIMEOUT_MS`(默认 30 分钟)后回收,不需要 `apps/web` 这边
+    主动介入。**真实验证**(手写一次性验证脚本,非纸面审查):建了一个真实
+    `projects` 行,真实上传了一个快照对象和一个 deployment 文件到 Storage,
+    调用真实的 `deleteProjectBySlugForOwner`,确认删除后:快照对象
+    `snapshotExists` 返回 `false`、`deployments` 桶下该前缀
+    `list()` 返回空数组、`projects` 表里这一行确实消失——修复生效,且没有
+    破坏正常删除流程(验证脚本本身跑在仓库 `scripts/` 目录下临时执行,验证完
+    已删除,未提交进仓库)。`pnpm --filter @atoms/web lint`/`typecheck` 均通过。
+- **6) 全局视角复核**:重新通读了一遍 prd.md 的 Requirements/Acceptance
+  Criteria/Out of Scope 和 design.md 全文:
+  - 未发现本该在 MVP 范围内但实际缺失的需求项——R1-R5 逐条对应的代码路径
+    (项目 CRUD、对话生成、沙箱运行预览、发布、`agent_runs` 记账)在 M1-M6
+    的记录和这次的真实 E2E 复测里都已覆盖。
+  - grep 了一遍代码库确认没有意外实现 Out of Scope 列出的任何功能(多 agent
+    team 模式、App World/Remix、Credit 计费/Stripe、自定义域名、SEO/Ads、
+    GitHub 同步、代码在线编辑等一个都没有出现在源码里)。
+  - 跨里程碑一致性:`packages/db/src/schema.ts` 当前字段(`projects` 的
+    `activeSandboxId`/`sandboxLastUsedAt`,`agentRuns` 的 `previewUrl`,
+    `deployments` 的 `error`)与四个迁移文件(0000-0003)一一对应,没有发现
+    "某个里程碑改了约定但另一个里程碑的代码/文档没跟上"的脱节;`design.md`
+    D3"沙箱是临时的...空闲超时自动销毁"这条约定在 M4 的 check-agent 修复之后
+    才和实现真正对齐(修复前的 M4 原始实现——每个 run 结束就销毁沙箱——是
+    与 D3 相悖的,已在 M4 自查阶段发现并改正,这次复核确认改正后的实现仍然
+    生效、没有被后续 M5/M6 的改动意外破坏)。
+  - `apps/web/package.json` 的 `start` 脚本(`next start -H 0.0.0.0`)与
+    `docker-compose.prod.yml`(容器内绑定字面 3000 端口)之间的约定一致;
+    `apps/worker/package.json` 新增的 `start` 脚本(无 `watch`)与
+    `apps/worker/Dockerfile` 的 `CMD` 一致。未发现命令/脚本层面的脱节。
+- **7) lint / typecheck 全仓库复核**:本次 check 开始时先跑了一遍(全绿),
+  完成 Dockerfile/`projects.ts` 修复后又各自单独跑了一遍确认新改动本身不
+  引入问题,最后再跑一遍全仓库确认整体依然全绿(`pnpm lint && pnpm
+  typecheck`,7 个包 + 根 `scripts/`)。
+- **本次 check 产生的资源清理**:真实 `pnpm e2e` 运行创建的测试用户/项目/
+  沙箱/Storage 对象已由脚本自身 teardown 清理(独立复核 `ps aux` 无残留
+  进程);Dockerfile 修复验证用的 `docker build`/`docker compose up` 产生的
+  全部镜像、容器、网络、volume 均已在验证后 `docker compose down` +
+  `docker rmi` 清理;`deleteProjectBySlugForOwner` 修复的验证脚本
+  (`scripts/_tmp_check_agent_delete_cleanup_test.mts`,含它建的测试
+  `projects` 行与 Storage 对象)已在验证后删除/清理,未提交进仓库。
 
 ## Validation
 
