@@ -165,15 +165,66 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
 
-/** Writes a file into the sandbox, creating parent directories as needed. */
+/**
+ * Quotes a path for safe interpolation into a shell command run inside the
+ * sandbox (single-quoted, with embedded single quotes escaped). Paths here
+ * can be agent-supplied (e.g. the M3 `write_file` tool bridge passes the
+ * model's own path argument through to this module) -- an unquoted path
+ * containing a space or shell metacharacter would silently misbehave (e.g.
+ * `rm -f a b.txt` deleting/no-oping on the wrong two arguments instead of
+ * one file named "a b.txt") rather than fail loudly, so every shell command
+ * built from a path in this package must quote it.
+ */
+export function shellQuotePath(path: string): string {
+  return `'${path.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * Writes a file into the sandbox, creating parent directories as needed.
+ *
+ * Always clears any existing file at `path` first (`rm -f`). The `e2b`
+ * filesystem write API errors with a misleading "permission denied" (rather
+ * than e.g. "file exists") when asked to overwrite a path that already
+ * exists -- confirmed empirically during the M2 smoke test: writing to the
+ * same path twice in one sandbox fails on the second write regardless of
+ * matching ownership/permissions, and succeeds again immediately after an
+ * `rm -f`. Every caller in this codebase wants overwrite semantics (snapshot
+ * seed/restore reuse a fixed scratch path across a sandbox's lifetime; the
+ * M3 agent file-write tool bridge repeatedly edits the same project files
+ * within a single run), so this precondition is baked into the primitive
+ * rather than repeated at every call site.
+ */
 export async function writeFileToSandbox(
   handle: SandboxHandle,
   path: string,
   data: string | Uint8Array,
   options: FileOptions = {},
 ): Promise<void> {
+  const user = options.user ?? DEFAULT_SANDBOX_USER;
+  await execInSandbox(handle, `rm -f ${shellQuotePath(path)}`, { user });
   const payload = typeof data === "string" ? data : toArrayBuffer(data);
-  await handle.raw.files.write(path, payload, { user: options.user ?? DEFAULT_SANDBOX_USER });
+  await handle.raw.files.write(path, payload, { user });
+}
+
+export type DirectoryEntry = {
+  name: string;
+  /** Absolute path inside the sandbox. */
+  path: string;
+  type: "file" | "dir" | "other";
+};
+
+/** Lists the entries of a directory inside the sandbox (non-recursive). */
+export async function listSandboxDirectory(
+  handle: SandboxHandle,
+  path: string,
+  options: FileOptions = {},
+): Promise<DirectoryEntry[]> {
+  const entries = await handle.raw.files.list(path, { user: options.user ?? DEFAULT_SANDBOX_USER });
+  return entries.map((entry) => ({
+    name: entry.name,
+    path: entry.path,
+    type: entry.type === "file" || entry.type === "dir" ? entry.type : "other",
+  }));
 }
 
 /**

@@ -99,3 +99,12 @@ export async function downloadSnapshot(storageKey: string): Promise<Buffer> {
   const arrayBuffer = await data.arrayBuffer();
   return Buffer.from(arrayBuffer);
 }
+
+/** Deletes a project's snapshot tarball, if present (e.g. test/project cleanup). */
+export async function deleteSnapshot(storageKey: string): Promise<void> {
+  const client = getStorageClient();
+  const { error } = await client.storage.from(SNAPSHOTS_BUCKET).remove([storageKey]);
+  if (error) {
+    throw new Error(`Failed to delete snapshot "${storageKey}" from bucket "${SNAPSHOTS_BUCKET}": ${error.message}`);
+  }
+}

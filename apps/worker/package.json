@@ -4,17 +4,27 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "echo \"@atoms/worker: not implemented yet (see M3 in .trellis/tasks/07-14-ai-app-builder-mvp/implement.md)\" && exit 1",
-    "lint": "eslint src",
+    "dev": "tsx watch src/index.ts",
+    "smoke": "tsx scripts/smoke.ts",
+    "lint": "eslint src scripts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.209",
+    "@anthropic-ai/sdk": "^0.111.0",
     "@atoms/db": "workspace:*",
     "@atoms/sandbox": "workspace:*",
-    "@atoms/shared": "workspace:*"
+    "@atoms/shared": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "bullmq": "^5.80.2",
+    "drizzle-orm": "0.45.2",
+    "ioredis": "^5.10.1",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@types/node": "22.20.1",
+    "dotenv": "17.4.2",
+    "tsx": "4.23.1",
     "typescript": "5.9.3"
   }
 }

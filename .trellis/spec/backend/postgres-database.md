@@ -6,6 +6,14 @@
 
 `packages/db/src/client.ts` exports a lazy `getDb()` (not a module-level singleton created at import time), so importing the package never throws when `DATABASE_URL` is unset — the error surfaces only when a query actually runs, with a clear message pointing at the missing env var. Both `apps/web` and `apps/worker` import `getDb()` from `@atoms/db`, never construct their own client.
 
+## Gotcha: `DATABASE_URL` must use the Session Pooler host, not the direct host
+
+Supabase's direct connection host (`db.<project-ref>.supabase.co:5432`) is **IPv6-only**. On any network/sandbox without IPv6 egress, connecting to it doesn't fail loudly — TCP connects, but the server never responds to the Postgres `SSLRequest` handshake, so drivers hang until they time out (`CONNECT_TIMEOUT`, or a bare `unexpected eof` from `openssl s_client`). Verified in this project's dev sandbox (2026-07-15): `getent hosts` resolves the direct host, raw TCP connect "succeeds", but a real SSLRequest probe gets no response and the socket just closes.
+
+**Fix**: use the **Session Pooler** connection string instead — `postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres` (get the exact host/region from the Supabase dashboard's connection-string picker). Use port **5432** (session mode), not **6543** (transaction mode) — the transaction pooler runs PgBouncer in a mode that doesn't support prepared statements, which Drizzle relies on by default.
+
+This project's `DATABASE_URL` (root `.env`) is already set to the session pooler form. If a fresh environment (new dev machine, CI, another sandbox) hits `DATABASE_URL` timeouts, check IPv6 egress first — this is almost certainly the cause, not a code bug.
+
 ## Scenario: Unique slug generation on insert
 
 ### 1. Scope / Trigger
