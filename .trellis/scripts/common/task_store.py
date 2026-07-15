@@ -440,7 +440,7 @@ def _auto_commit_archive(task_name: str, repo_root: Path) -> None:
         )
         return
 
-    paths = safe_archive_paths_to_add(repo_root)
+    paths = safe_archive_paths_to_add(repo_root, task_name)
     if not paths:
         print("[OK] No task changes to commit.", file=sys.stderr)
         return

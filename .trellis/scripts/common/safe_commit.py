@@ -111,7 +111,9 @@ def safe_trellis_paths_to_add(repo_root: Path) -> list[str]:
     return paths
 
 
-def safe_archive_paths_to_add(repo_root: Path) -> list[str]:
+def safe_archive_paths_to_add(
+    repo_root: Path, archived_task_name: str | None = None
+) -> list[str]:
     """Return paths to stage after `task.py archive`.
 
     Limited to the archive subtree (where the freshly-moved task lives) plus
@@ -119,6 +121,16 @@ def safe_archive_paths_to_add(repo_root: Path) -> list[str]:
     same commit. We pass the whole `.trellis/tasks/` path so deletions of the
     pre-move path are tracked, but only as a SPECIFIC subpath — not the whole
     `.trellis/` tree.
+
+    ``archived_task_name`` (bug fix, 2026-07-15): by the time this runs,
+    `archive_task_dir` has already `shutil.move`d the source directory out of
+    `tasks_dir`, so it never appears in the `tasks_dir.iterdir()` sweep below
+    — the old comment's claim that this loop "captures the source-path
+    deletion too" was wrong; it only ever staged *other* still-existing task
+    dirs, never the one that was just archived. `git add` on a path that's
+    tracked but now missing from disk does stage the deletion (same as
+    `git rm`), so we just need to name that exact path explicitly, which the
+    directory sweep alone can never discover once the move has happened.
     """
     paths: list[str] = []
     tasks_dir = repo_root / DIR_WORKFLOW / DIR_TASKS
@@ -127,15 +139,20 @@ def safe_archive_paths_to_add(repo_root: Path) -> list[str]:
         archive_dir = tasks_dir / DIR_ARCHIVE
         if archive_dir.is_dir():
             paths.append(f"{DIR_WORKFLOW}/{DIR_TASKS}/{DIR_ARCHIVE}")
-        # Active tasks (some may have been re-touched, e.g. parent's
-        # children list). This captures the source-path deletion too because
-        # `git add` on a directory records removals.
+        # The just-archived task's original (now-deleted) path -- must be
+        # named explicitly; it's already gone from disk by this point.
+        if archived_task_name:
+            paths.append(f"{DIR_WORKFLOW}/{DIR_TASKS}/{archived_task_name}")
+        # Other active tasks that may have been re-touched (e.g. a parent's
+        # children list after a child was archived).
         for child in sorted(tasks_dir.iterdir()):
             if not child.is_dir():
                 continue
             if child.name == DIR_ARCHIVE:
                 continue
-            paths.append(f"{DIR_WORKFLOW}/{DIR_TASKS}/{child.name}")
+            path = f"{DIR_WORKFLOW}/{DIR_TASKS}/{child.name}"
+            if path not in paths:
+                paths.append(path)
     return paths
 
 
