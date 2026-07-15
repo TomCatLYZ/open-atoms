@@ -1,6 +1,8 @@
 # Directory Structure
 
 > Complete directory structure guide for a Cloudflare Workers + React Router v7 + Vite frontend.
+>
+> **⚠️ Does not describe `apps/web`** in this repo (that's Next.js App Router, file-based routing under `src/app/**/page.tsx` and `route.ts`, no `routes.ts`). See [nextjs-app-router.md](./nextjs-app-router.md).
 
 ---
 

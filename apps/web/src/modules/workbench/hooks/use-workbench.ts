@@ -9,7 +9,7 @@ import {
 import type {
   AgentRun,
   ListMessagesResponse,
-  Message,
+  MessageWithRun,
   Project,
   SendMessageResponse,
 } from "@/modules/workbench/types";
@@ -18,12 +18,12 @@ const ACTIVE_STATUSES = new Set(["queued", "running"]);
 
 export type UseWorkbenchOptions = {
   project: Project;
-  initialMessages: Message[];
+  initialMessages: MessageWithRun[];
   initialRun: AgentRun | undefined;
 };
 
 export type UseWorkbenchResult = {
-  messages: Message[];
+  messages: MessageWithRun[];
   run: AgentRun | undefined;
   events: RunEventMessage[];
   isSending: boolean;
@@ -40,7 +40,7 @@ export type UseWorkbenchResult = {
 export function useWorkbench(options: UseWorkbenchOptions): UseWorkbenchResult {
   const { project, initialMessages, initialRun } = options;
 
-  const [messages, setMessages] = useState<Message[]>(initialMessages);
+  const [messages, setMessages] = useState<MessageWithRun[]>(initialMessages);
   const [run, setRun] = useState<AgentRun | undefined>(initialRun);
   const [events, setEvents] = useState<RunEventMessage[]>([]);
   const [isSending, setIsSending] = useState(false);

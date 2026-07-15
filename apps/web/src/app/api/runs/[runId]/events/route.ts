@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { agentRuns, getDb, projects } from "@atoms/db";
 import { createSubscriberConnection } from "@atoms/queue";
 import { runEventsChannel, type RunEventMessage } from "@atoms/shared";
+import { getRunEvents } from "@/lib/run-events";
 import { createClient } from "@/lib/supabase/server";
 
 type RouteContext = {
@@ -109,24 +110,10 @@ export async function GET(request: Request, context: RouteContext): Promise<Resp
         }
       }
 
-      async function loadEventsAfter(seq: number): Promise<RunEventMessage[]> {
-        const rows = await db.query.runEvents.findMany({
-          where: (table, { and, eq: eqOp, gt: gtOp }) => and(eqOp(table.runId, runId), gtOp(table.seq, seq)),
-          orderBy: (table, { asc }) => [asc(table.seq)],
-        });
-        return rows.map((row) => ({
-          runId,
-          seq: row.seq,
-          type: row.type,
-          payload: row.payload as Record<string, unknown>,
-          createdAt: row.createdAt.toISOString(),
-        }));
-      }
-
       request.signal.addEventListener("abort", finish);
 
       // 1. Replay stored history.
-      for (const event of await loadEventsAfter(lastSeq)) {
+      for (const event of await getRunEvents(runId, lastSeq)) {
         emit(event);
       }
       if (closed) {
@@ -159,7 +146,7 @@ export async function GET(request: Request, context: RouteContext): Promise<Resp
       }
 
       // 4. Catch up on anything written between steps 1 and 3.
-      for (const event of await loadEventsAfter(lastSeq)) {
+      for (const event of await getRunEvents(runId, lastSeq)) {
         emit(event);
       }
       if (closed) {

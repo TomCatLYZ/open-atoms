@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { FileIcon, FolderIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CodeViewer } from "@/modules/workbench/components/code-viewer";
 import type { UseWorkbenchResult } from "@/modules/workbench/hooks/use-workbench";
 import type {
   FileContentResponse,
@@ -100,7 +101,7 @@ export function WorkbenchView({ project, workbench }: WorkbenchViewProps) {
   );
 
   return (
-    <div className="flex flex-1 flex-col">
+    <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between border-b p-2">
         <div className="flex gap-1">
           <Button
@@ -126,7 +127,7 @@ export function WorkbenchView({ project, workbench }: WorkbenchViewProps) {
       </div>
 
       {activeTab === "preview" ? (
-        <div className="flex flex-1 items-center justify-center">
+        <div className="flex flex-1 min-h-0 items-center justify-center">
           {run?.previewUrl ? (
             <iframe
               key={refreshKey}
@@ -144,7 +145,7 @@ export function WorkbenchView({ project, workbench }: WorkbenchViewProps) {
           )}
         </div>
       ) : (
-        <div className="grid flex-1 grid-cols-[minmax(0,220px)_minmax(0,1fr)] divide-x overflow-hidden">
+        <div className="grid flex-1 min-h-0 grid-cols-[minmax(0,220px)_minmax(0,1fr)] divide-x overflow-hidden">
           <div className="overflow-y-auto p-2 text-sm">
             {filesLoading ? <p className="text-muted-foreground">Loading…</p> : null}
             {!filesLoading && !hasSnapshot ? (
@@ -182,7 +183,7 @@ export function WorkbenchView({ project, workbench }: WorkbenchViewProps) {
                   {selectedPath}
                   {fileTruncated ? " (truncated)" : ""}
                 </div>
-                <pre className="whitespace-pre-wrap text-xs">{fileContent ?? "Loading…"}</pre>
+                <CodeViewer path={selectedPath} content={fileContent} />
               </>
             ) : (
               <p className="text-sm text-muted-foreground">Select a file to view its contents.</p>

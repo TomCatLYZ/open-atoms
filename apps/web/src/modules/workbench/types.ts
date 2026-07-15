@@ -1,6 +1,9 @@
 import type { AgentRun, Deployment, Message, Project } from "@atoms/db";
+import type { AgentRunStatus, RunEventMessage } from "@atoms/shared";
+import type { MessageWithRun } from "@/lib/workbench";
 
 export type { AgentRun, Deployment, Message, Project };
+export type { MessageWithRun };
 
 export type FileTreeEntry = { path: string; type: "file" | "dir" };
 
@@ -9,7 +12,22 @@ export type SendMessageResponse =
   | { success: false; error: string };
 
 export type ListMessagesResponse =
-  | { success: true; messages: Message[] }
+  | { success: true; messages: MessageWithRun[] }
+  | { success: false; error: string };
+
+/**
+ * `GET /api/messages/[id]/run-events` response (design.md §4, implement.md
+ * M6): the historical "message -> run -> events" read path a message's
+ * step timeline lazily fetches on first expand. `run: null` means the
+ * message never triggered a run (e.g. a plain user/assistant message with
+ * no matching `agent_runs` row), in which case `events` is always `[]`.
+ */
+export type MessageRunEventsResponse =
+  | {
+      success: true;
+      run: { id: string; status: AgentRunStatus } | null;
+      events: RunEventMessage[];
+    }
   | { success: false; error: string };
 
 export type ProjectFilesResponse =

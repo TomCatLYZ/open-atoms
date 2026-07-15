@@ -1,6 +1,8 @@
 # Cloudflare Workers Frontend Development Guidelines
 
 > **Tech Stack**: React Router v7 + Vite + TypeScript + TailwindCSS + shadcn/ui
+>
+> **⚠️ Does not apply to the `atoms` project's `apps/web`**: that app runs **Next.js 16 (App Router)** + React 19, not React Router v7/Vite/Cloudflare Workers. See [nextjs-app-router.md](./nextjs-app-router.md) for `apps/web`'s actual stack, its shadcn/Base UI (not Radix) component convention, and Shiki/event-grouping gotchas discovered in `.trellis/tasks/07-15-sse-thinking-display-optimize/`. (Same pattern as `../backend/index.md`'s disclaimer.)
 
 ## Related Guidelines
 
@@ -15,7 +17,8 @@
 
 | File                                             | Description                          | Priority        |
 | ------------------------------------------------ | ------------------------------------ | --------------- |
-| [directory-structure.md](./directory-structure.md) | Project structure and conventions   | **Must Read**   |
+| [nextjs-app-router.md](./nextjs-app-router.md)   | **`apps/web`'s actual stack** (Next.js, not React Router) | **Must Read for `apps/web`** |
+| [directory-structure.md](./directory-structure.md) | Project structure and conventions (generic template, see caveat above) | Reference   |
 | [type-safety.md](./type-safety.md)               | Type patterns and backend imports    | **Must Read**   |
 | [hooks.md](./hooks.md)                           | Query, mutation, and custom hooks    | **Must Read**   |
 | [authentication.md](./authentication.md)         | Better Auth integration              | **Must Read**   |

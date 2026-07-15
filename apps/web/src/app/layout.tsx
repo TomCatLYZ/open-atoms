@@ -34,9 +34,14 @@ export default function RootLayout({
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">
+      <body className="flex h-dvh flex-col overflow-hidden">
         <SiteHeader />
-        <div className="flex flex-1 flex-col">{children}</div>
+        {/* Default scroll container for ordinary pages (behaves like normal
+            page scroll). Pages that manage their own internal multi-pane
+            scrolling (e.g. the workbench) fill this with `h-full
+            overflow-hidden` instead, so this outer scroller never activates
+            for them. */}
+        <div className="flex flex-1 min-h-0 flex-col overflow-y-auto">{children}</div>
       </body>
     </html>
   );
