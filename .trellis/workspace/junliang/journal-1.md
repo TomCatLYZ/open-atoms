@@ -178,3 +178,37 @@ Added an experimental 'newapi' model provider (Anthropic-protocol gateway, e.g. 
 ### Next Steps
 
 - None - task complete
+
+
+## Session 6: Modernize workbench and publish discovery
+
+**Date**: 2026-07-16
+**Task**: Modernize workbench and publish discovery
+**Branch**: `master`
+
+### Summary
+
+Modernized the application shell with a collapsible desktop sidebar and Explore default route; added public published-project discovery, snapshot-backed code editing, and immediate agent-run progress; deployed the Compose stack to 40.76.108.40.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `b13aa32` | (see git log) |
+| `fa99736` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
