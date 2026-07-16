@@ -1,5 +1,5 @@
-import { eq } from "drizzle-orm";
-import { getDb, projects, type Project } from "@atoms/db";
+import { desc, eq } from "drizzle-orm";
+import { deployments, getDb, projects, type Project } from "@atoms/db";
 import { generateSlugCandidate, isPostgresUniqueViolation, withUniqueSuffix } from "@atoms/shared";
 import { buildSnapshotStorageKey, deleteSnapshot } from "@atoms/sandbox/storage";
 import { deleteDeploymentPrefix } from "@atoms/sandbox/deployments";
@@ -73,6 +73,42 @@ export async function listProjectsForOwner(
   return db.query.projects.findMany({
     where: eq(projects.ownerId, ownerId),
     orderBy: (projectsTable, { desc }) => [desc(projectsTable.createdAt)],
+  });
+}
+
+export type PublishedProject = {
+  id: string;
+  name: string;
+  slug: string;
+  publishedAt: Date | null;
+};
+
+/**
+ * Returns presentation-safe projects that have at least one successful
+ * deployment. The join may produce one row per published deployment, so this
+ * keeps the most recent row per project before returning it publicly.
+ */
+export async function listPublishedProjects(): Promise<PublishedProject[]> {
+  const db = getDb();
+  const rows = await db
+    .select({
+      id: projects.id,
+      name: projects.name,
+      slug: projects.slug,
+      publishedAt: deployments.publishedAt,
+    })
+    .from(projects)
+    .innerJoin(deployments, eq(deployments.projectId, projects.id))
+    .where(eq(deployments.status, "published"))
+    .orderBy(desc(deployments.publishedAt));
+
+  const seen = new Set<string>();
+  return rows.filter((project) => {
+    if (seen.has(project.id)) {
+      return false;
+    }
+    seen.add(project.id);
+    return true;
   });
 }
 

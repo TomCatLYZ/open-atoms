@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { FileIcon, FolderIcon } from "lucide-react";
+import { CheckIcon, FileIcon, FolderIcon, SaveIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CodeViewer } from "@/modules/workbench/components/code-viewer";
 import type { UseWorkbenchResult } from "@/modules/workbench/hooks/use-workbench";
@@ -10,6 +10,7 @@ import type {
   FileTreeEntry,
   Project,
   ProjectFilesResponse,
+  UpdateFileContentResponse,
 } from "@/modules/workbench/types";
 
 type WorkbenchTab = "preview" | "code";
@@ -43,7 +44,10 @@ export function WorkbenchView({ project, workbench }: WorkbenchViewProps) {
   const [filesLoading, setFilesLoading] = useState(false);
   const [selectedPath, setSelectedPath] = useState<string | undefined>(undefined);
   const [fileContent, setFileContent] = useState<string | undefined>(undefined);
+  const [savedContent, setSavedContent] = useState<string | undefined>(undefined);
   const [fileTruncated, setFileTruncated] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | undefined>(undefined);
 
   const loadFiles = useCallback(async (ignoreRef: { current: boolean }) => {
     setFilesLoading(true);
@@ -85,12 +89,15 @@ export function WorkbenchView({ project, workbench }: WorkbenchViewProps) {
     async (path: string) => {
       setSelectedPath(path);
       setFileContent(undefined);
+      setSavedContent(undefined);
+      setSaveError(undefined);
       const response = await fetch(
         `/api/projects/${project.slug}/files/content?path=${encodeURIComponent(path)}`,
       );
       const data: FileContentResponse = await response.json();
       if (data.success) {
         setFileContent(data.content);
+        setSavedContent(data.content);
         setFileTruncated(data.truncated);
       } else {
         setFileContent(`Failed to load file: ${data.error}`);
@@ -100,10 +107,37 @@ export function WorkbenchView({ project, workbench }: WorkbenchViewProps) {
     [project.slug],
   );
 
+  const saveFile = useCallback(async () => {
+    if (!selectedPath || fileContent === undefined || fileTruncated) {
+      return;
+    }
+    setIsSaving(true);
+    setSaveError(undefined);
+    try {
+      const response = await fetch(`/api/projects/${project.slug}/files/content`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: selectedPath, content: fileContent }),
+      });
+      const data = (await response.json()) as UpdateFileContentResponse;
+      if (!data.success) {
+        setSaveError(data.error);
+        return;
+      }
+      setSavedContent(fileContent);
+    } catch {
+      setSaveError("Network error, please try again");
+    } finally {
+      setIsSaving(false);
+    }
+  }, [fileContent, fileTruncated, project.slug, selectedPath]);
+
+  const hasUnsavedChanges = fileContent !== undefined && fileContent !== savedContent;
+
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center justify-between border-b p-2">
-        <div className="flex gap-1">
+      <div className="flex items-center justify-between border-b bg-background/80 px-3 py-2">
+        <div className="flex gap-1" role="tablist" aria-label="Workbench view">
           <Button
             variant={activeTab === "preview" ? "secondary" : "ghost"}
             size="sm"
@@ -146,7 +180,7 @@ export function WorkbenchView({ project, workbench }: WorkbenchViewProps) {
         </div>
       ) : (
         <div className="grid flex-1 min-h-0 grid-cols-[minmax(0,220px)_minmax(0,1fr)] divide-x overflow-hidden">
-          <div className="overflow-y-auto p-2 text-sm">
+          <div className="overflow-y-auto bg-muted/20 p-2 text-sm">
             {filesLoading ? <p className="text-muted-foreground">Loading…</p> : null}
             {!filesLoading && !hasSnapshot ? (
               <p className="text-muted-foreground">
@@ -176,14 +210,42 @@ export function WorkbenchView({ project, workbench }: WorkbenchViewProps) {
               </button>
             ))}
           </div>
-          <div className="overflow-auto p-2">
+          <div className="flex min-w-0 flex-col overflow-hidden">
             {selectedPath ? (
               <>
-                <div className="mb-2 text-xs text-muted-foreground">
-                  {selectedPath}
-                  {fileTruncated ? " (truncated)" : ""}
+                <div className="flex items-center justify-between gap-3 border-b px-3 py-2">
+                  <div className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={selectedPath}>
+                    {selectedPath}
+                    {fileTruncated ? " (too large to edit)" : ""}
+                  </div>
+                  <Button
+                    type="button"
+                    variant={hasUnsavedChanges ? "default" : "outline"}
+                    size="sm"
+                    className="shrink-0 gap-1.5"
+                    onClick={() => void saveFile()}
+                    disabled={!hasUnsavedChanges || isSaving || fileTruncated}
+                  >
+                    {isSaving ? <span className="size-3.5 animate-pulse rounded-full bg-current" /> : hasUnsavedChanges ? <SaveIcon className="size-3.5" /> : <CheckIcon className="size-3.5" />}
+                    {isSaving ? "Saving" : hasUnsavedChanges ? "Save" : "Saved"}
+                  </Button>
                 </div>
-                <CodeViewer path={selectedPath} content={fileContent} />
+                {saveError ? <p className="px-3 pt-2 text-xs text-destructive">{saveError}</p> : null}
+                {fileTruncated ? (
+                  <div className="min-h-0 flex-1 overflow-auto p-3">
+                    <CodeViewer path={selectedPath} content={fileContent} />
+                  </div>
+                ) : (
+                  <textarea
+                    aria-label={`Edit ${selectedPath}`}
+                    className="min-h-0 flex-1 resize-none bg-transparent p-3 font-mono text-xs leading-6 outline-none"
+                    spellCheck={false}
+                    value={fileContent ?? ""}
+                    onChange={(event) => setFileContent(event.target.value)}
+                    placeholder="Loading…"
+                    disabled={fileContent === undefined}
+                  />
+                )}
               </>
             ) : (
               <p className="text-sm text-muted-foreground">Select a file to view its contents.</p>

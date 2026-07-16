@@ -29,8 +29,11 @@ type RunStepTimelineProps = {
 };
 
 function summaryText(status: RunStatus, stepCount: number): string {
-  if (status === "queued" || status === "running") {
-    return `Alex 正在处理（已处理 ${stepCount} 步）`;
+  if (status === "queued") {
+    return "Request queued - preparing your workspace";
+  }
+  if (status === "running") {
+    return stepCount === 0 ? "Workspace is starting" : `Alex is working (${stepCount} steps)`;
   }
   if (status === "waiting_for_input") {
     return `等待你的回答（已处理 ${stepCount} 步）`;
@@ -79,6 +82,12 @@ export function RunStepTimeline({
         <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-data-open:rotate-180" />
       </CollapsibleTrigger>
       <CollapsibleContent className="overflow-hidden border-t px-3 py-3 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0">
+        {steps.length === 0 && (status === "queued" || status === "running") ? (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <span className="size-2 animate-pulse rounded-full bg-primary" />
+            {status === "queued" ? "Your request is in the queue." : "Connecting to the project environment."}
+          </div>
+        ) : null}
         <ol className="space-y-0">
           {steps.map((step, index) => {
             const isLast = index === steps.length - 1;

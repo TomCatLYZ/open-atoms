@@ -96,6 +96,11 @@ export async function processAgentRun(
     );
   }
 
+  // Make first-run progress visible before the slower project lookup,
+  // sandbox resume/create, and dependency installation stages. The normal
+  // recorder path makes this durable for SSE replay as well as live clients.
+  await recorder.record("thought", { text: "Preparing a secure workspace for this request.", thinking: true });
+
   const project = await db.query.projects.findFirst({ where: eq(projects.id, run.projectId) });
   if (!project) {
     throw new Error(`projects row not found (project ${run.projectId}) for run ${runId}`);

@@ -38,6 +38,8 @@ export type FileContentResponse =
   | { success: true; content: string; truncated: boolean }
   | { success: false; error: string };
 
+export type UpdateFileContentResponse = { success: true } | { success: false; error: string };
+
 export type GetDeploymentResponse =
   | { success: true; deployment: Deployment | undefined }
   | { success: false; error: string };

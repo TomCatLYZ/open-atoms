@@ -1,10 +1,15 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { LogOutIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
 
-export function SignOutButton() {
+type SignOutButtonProps = {
+  iconOnly?: boolean;
+};
+
+export function SignOutButton({ iconOnly = false }: SignOutButtonProps) {
   const router = useRouter();
 
   async function handleSignOut(): Promise<void> {
@@ -15,8 +20,14 @@ export function SignOutButton() {
   }
 
   return (
-    <Button variant="ghost" size="sm" onClick={handleSignOut}>
-      Sign out
+    <Button
+      variant="ghost"
+      size={iconOnly ? "icon-sm" : "sm"}
+      title={iconOnly ? "Sign out" : undefined}
+      aria-label={iconOnly ? "Sign out" : undefined}
+      onClick={handleSignOut}
+    >
+      {iconOnly ? <LogOutIcon className="size-4" /> : "Sign out"}
     </Button>
   );
 }

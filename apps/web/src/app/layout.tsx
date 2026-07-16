@@ -36,12 +36,7 @@ export default function RootLayout({
     >
       <body className="flex h-dvh flex-col overflow-hidden">
         <SiteHeader />
-        {/* Default scroll container for ordinary pages (behaves like normal
-            page scroll). Pages that manage their own internal multi-pane
-            scrolling (e.g. the workbench) fill this with `h-full
-            overflow-hidden` instead, so this outer scroller never activates
-            for them. */}
-        <div className="flex flex-1 min-h-0 flex-col overflow-y-auto">{children}</div>
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:pl-60 md:peer-checked:pl-16">{children}</div>
       </body>
     </html>
   );

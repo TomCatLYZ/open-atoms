@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState, type FormEvent } from "react";
-import { ArrowDownIcon } from "lucide-react";
+import { ArrowDownIcon, SendHorizontalIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { UseWorkbenchResult } from "@/modules/workbench/hooks/use-workbench";
 import { useMessageRunSteps } from "@/modules/workbench/hooks/use-message-run-steps";
@@ -87,14 +87,15 @@ export function ChatPanel({ project, workbench }: ChatPanelProps) {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4 p-4">
-      <div className="text-sm text-muted-foreground">
-        Conversation for <span className="font-medium">{project.name}</span>
+    <div className="flex h-full min-h-0 flex-col gap-3 bg-background p-4 md:p-5">
+      <div className="flex items-center justify-between text-sm">
+        <span className="font-medium">Conversation</span>
+        <span className="truncate text-muted-foreground">{project.name}</span>
       </div>
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <div
           ref={scrollContainerRef}
-          className="h-full space-y-3 overflow-y-auto rounded-md border p-3 text-sm"
+          className="h-full space-y-4 overflow-y-auto rounded-lg border bg-muted/15 p-3 text-sm"
         >
           {messages.length === 0 && events.length === 0 ? (
             <p className="text-muted-foreground">
@@ -154,17 +155,23 @@ export function ChatPanel({ project, workbench }: ChatPanelProps) {
         )}
       </div>
       {sendError ? <p className="text-xs text-destructive">{sendError}</p> : null}
-      <form onSubmit={handleSubmit} className="flex gap-2">
+      <form onSubmit={handleSubmit} className="flex items-end gap-2 rounded-lg border bg-background p-2 shadow-sm">
         <textarea
-          className="flex-1 resize-none rounded-md border p-2 text-sm"
+          className="flex-1 resize-none bg-transparent px-2 py-1.5 text-sm outline-none"
           rows={2}
           placeholder="Describe what you want to build…"
           value={draft}
           onChange={(changeEvent) => setDraft(changeEvent.target.value)}
           disabled={active}
         />
-        <Button type="submit" disabled={active || isSending || draft.trim().length === 0}>
-          {active ? "Working…" : "Send"}
+        <Button
+          type="submit"
+          size="icon"
+          title={active ? "Working" : "Send message"}
+          aria-label={active ? "Working" : "Send message"}
+          disabled={active || isSending || draft.trim().length === 0}
+        >
+          <SendHorizontalIcon className="size-4" />
         </Button>
       </form>
     </div>

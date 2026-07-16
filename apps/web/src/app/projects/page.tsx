@@ -21,12 +21,16 @@ export default async function ProjectsPage() {
   const projects = await listProjectsForOwner(user.id);
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold">Projects</h1>
+    <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-8 px-5 py-8 md:px-8 md:py-10">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b pb-6">
+        <div>
+          <p className="text-sm font-medium text-primary">Workspace</p>
+          <h1 className="mt-1 text-3xl font-semibold">Your projects</h1>
+          <p className="mt-2 text-sm text-muted-foreground">Build, refine, and publish apps with your AI workspace.</p>
+        </div>
         <CreateProjectDialog />
       </div>
       <ProjectList projects={projects} />
-    </div>
+    </main>
   );
 }

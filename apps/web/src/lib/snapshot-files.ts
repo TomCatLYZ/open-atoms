@@ -16,14 +16,20 @@
  * depend on the sandbox provider SDK at all.
  */
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 
-import { buildSnapshotStorageKey, downloadSnapshot, snapshotExists } from "@atoms/sandbox/storage";
+import {
+  buildSnapshotStorageKey,
+  downloadSnapshot,
+  snapshotExists,
+  uploadSnapshot,
+} from "@atoms/sandbox/storage";
 
 /** Cap on inline file content for the read-only viewer; larger files are reported as truncated. */
 const MAX_FILE_BYTES = 200_000;
+const MAX_EDITABLE_FILE_BYTES = 500_000;
 
 /** Directories never worth listing (mirrors `packages/sandbox`'s snapshot excludes; snapshots shouldn't contain these, but skip them defensively). */
 const EXCLUDED_DIR_NAMES = new Set(["node_modules", "dist", ".git"]);
@@ -46,6 +52,10 @@ export type ProjectFileContent = {
   truncated: boolean;
 };
 
+export type UpdateProjectFileResult =
+  | { success: true }
+  | { success: false; reason: "missing_snapshot" | "not_found" | "not_editable" };
+
 async function extractTarballToTempDir(tarball: Buffer): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "atoms-snapshot-"));
   await new Promise<void>((resolvePromise, reject) => {
@@ -62,6 +72,25 @@ async function extractTarballToTempDir(tarball: Buffer): Promise<string> {
     child.stdin.end(tarball);
   });
   return dir;
+}
+
+async function packTempDir(dir: string): Promise<Buffer> {
+  return new Promise((resolvePromise, reject) => {
+    const excludeArgs = [...EXCLUDED_DIR_NAMES].flatMap((name) => [`--exclude=${name}`]);
+    const child = spawn("tar", ["-czf", "-", ...excludeArgs, "-C", dir, "."]);
+    const chunks: Buffer[] = [];
+    const errors: Buffer[] = [];
+    child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => errors.push(chunk));
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code !== 0) {
+        reject(new Error(`tar packing exited with code ${code}: ${Buffer.concat(errors).toString("utf-8")}`));
+        return;
+      }
+      resolvePromise(Buffer.concat(chunks));
+    });
+  });
 }
 
 async function listFilesRecursive(rootDir: string): Promise<FileTreeEntry[]> {
@@ -158,6 +187,58 @@ export async function getProjectFileContent(
     }
     throw error;
   });
+}
+
+/** Rewrites one regular UTF-8 file in the latest snapshot. */
+export async function updateProjectFileContent(
+  projectId: string,
+  relativePath: string,
+  content: string,
+): Promise<UpdateProjectFileResult> {
+  if (Buffer.byteLength(content, "utf-8") > MAX_EDITABLE_FILE_BYTES) {
+    return { success: false, reason: "not_editable" };
+  }
+
+  const storageKey = buildSnapshotStorageKey(projectId);
+  if (!(await snapshotExists(storageKey))) {
+    return { success: false, reason: "missing_snapshot" };
+  }
+
+  const dir = await extractTarballToTempDir(await downloadSnapshot(storageKey));
+  try {
+    const target = resolve(dir, relativePath);
+    if (target === dir || !target.startsWith(dir + sep)) {
+      return { success: false, reason: "not_found" };
+    }
+
+    let stats;
+    try {
+      stats = await lstat(target);
+    } catch (error) {
+      if (isNotFoundError(error)) {
+        return { success: false, reason: "not_found" };
+      }
+      throw error;
+    }
+    if (!stats.isFile()) {
+      return { success: false, reason: "not_editable" };
+    }
+
+    const existing = await readFile(target);
+    if (existing.byteLength > MAX_EDITABLE_FILE_BYTES || existing.includes(0)) {
+      return { success: false, reason: "not_editable" };
+    }
+
+    await writeFile(target, content, "utf-8");
+    await uploadSnapshot(storageKey, await packTempDir(dir));
+    return { success: true };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+function isNotFoundError(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && (error as { code?: unknown }).code === "ENOENT";
 }
 
 class FileNotFoundError extends Error {

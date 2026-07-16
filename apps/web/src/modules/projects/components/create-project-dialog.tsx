@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { PlusIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -37,7 +38,7 @@ export function CreateProjectDialog() {
 
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen}>
-      <DialogTrigger render={<Button>New project</Button>} />
+      <DialogTrigger render={<Button><PlusIcon className="size-4" />New project</Button>} />
       <DialogContent>
         <form onSubmit={handleSubmit}>
           <DialogHeader>

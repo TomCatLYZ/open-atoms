@@ -12,6 +12,13 @@ export const sendMessageInputSchema = z.object({
 
 export type SendMessageInput = z.infer<typeof sendMessageInputSchema>;
 
+export const updateProjectFileInputSchema = z.object({
+  path: z.string().min(1).max(500),
+  content: z.string().max(500_000),
+});
+
+export type UpdateProjectFileInput = z.infer<typeof updateProjectFileInputSchema>;
+
 /**
  * `POST .../runs/[runId]/answer` request body (R3, 2026-07-15): the user's
  * answer to a paused run's `AskUserQuestion` call, keyed by question text

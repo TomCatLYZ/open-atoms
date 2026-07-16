@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { ExternalLinkIcon, Globe2Icon, RocketIcon } from "lucide-react";
 import { useDeployment } from "@/modules/workbench/hooks/use-deployment";
 import type { Project } from "@/modules/workbench/types";
 
@@ -29,16 +30,23 @@ export function PublishPanel({ project }: { project: Project }) {
   const publicPath = `/apps/${project.slug}/`;
 
   return (
-    <div className="flex flex-wrap items-center gap-3 border-b bg-muted/30 px-4 py-2 text-sm">
+    <div className="flex flex-wrap items-center gap-3 border-b bg-background px-4 py-3 text-sm md:px-5">
+      <div className="mr-auto flex min-w-0 items-center gap-2">
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+          <Globe2Icon className="size-4" />
+        </span>
+        <span className="min-w-0 truncate font-medium">{project.name}</span>
+      </div>
       <Button size="sm" onClick={() => void publish()} disabled={busy}>
+        <RocketIcon className="size-3.5" />
         {busy ? "Publishing…" : "Publish"}
       </Button>
       <span className={deployment?.status === "failed" ? "font-medium text-destructive" : "text-muted-foreground"}>
         {statusLabel(deployment?.status)}
       </span>
       {deployment?.status === "published" ? (
-        <a href={publicPath} target="_blank" rel="noreferrer" className="text-primary underline">
-          {publicPath}
+        <a href={publicPath} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+          Live <ExternalLinkIcon className="size-3.5" />
         </a>
       ) : null}
       {deployment?.status === "failed" && deployment.error ? (
