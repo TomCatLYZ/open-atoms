@@ -245,3 +245,36 @@ Implemented optional user-owned Supabase connections for generated apps, encrypt
 ### Next Steps
 
 - None - task complete
+
+
+## Session 8: Add AGPL-3.0 repository license
+
+**Date**: 2026-07-16
+**Task**: Add AGPL-3.0 repository license
+**Branch**: `master`
+
+### Summary
+
+Added the GNU AGPL v3 license text, declared AGPL-3.0-only package metadata, and documented the repository license in the README. Verified lint, typecheck, and all tests.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `2a4aa17` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
