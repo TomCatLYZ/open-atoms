@@ -212,3 +212,36 @@ Modernized the application shell with a collapsible desktop sidebar and Explore 
 ### Next Steps
 
 - None - task complete
+
+
+## Session 7: User-owned Supabase connections
+
+**Date**: 2026-07-16
+**Task**: User-owned Supabase connections
+**Branch**: `master`
+
+### Summary
+
+Implemented optional user-owned Supabase connections for generated apps, encrypted migration credentials, migration review/apply flow, worker env injection, prompt guidance, docs, and code-spec coverage.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `06ecf2d` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
