@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { ExternalLinkIcon, Globe2Icon, RocketIcon } from "lucide-react";
 import { useDeployment } from "@/modules/workbench/hooks/use-deployment";
+import { SupabasePanel } from "@/modules/workbench/components/supabase-panel";
 import type { Project } from "@/modules/workbench/types";
 
 function statusLabel(status: string | undefined): string {
@@ -37,6 +38,7 @@ export function PublishPanel({ project }: { project: Project }) {
         </span>
         <span className="min-w-0 truncate font-medium">{project.name}</span>
       </div>
+      <SupabasePanel project={project} />
       <Button size="sm" onClick={() => void publish()} disabled={busy}>
         <RocketIcon className="size-3.5" />
         {busy ? "Publishing…" : "Publish"}

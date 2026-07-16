@@ -22,6 +22,11 @@ import type IORedis from "ioredis";
 import { runAgentQuery, type AskUserQuestionEvent } from "./agent";
 import { parseModelProvider, resolveMaxTurns, resolveProviderEnv, resolveRunTimeoutMs } from "./config";
 import { buildResumeAnswerPrompt, buildRunPrompt } from "./prompt";
+import {
+  discoverAndRecordSupabaseMigrations,
+  loadProjectSupabaseConnection,
+  writeGeneratedAppSupabaseEnvFile,
+} from "./projectSupabase";
 import { createRunEventRecorder } from "./runEvents";
 import {
   cleanupIdleProjectSandboxes,
@@ -105,6 +110,7 @@ export async function processAgentRun(
   if (!project) {
     throw new Error(`projects row not found (project ${run.projectId}) for run ${runId}`);
   }
+  const projectSupabaseConnection = await loadProjectSupabaseConnection(project.id);
 
   const triggerMessage = run.triggerMessageId
     ? await db.query.messages.findFirst({ where: eq(messages.id, run.triggerMessageId) })
@@ -200,6 +206,7 @@ export async function processAgentRun(
         await seedSandboxDirectory(sandboxHandle, resolveTemplateSourceDir(), PROJECT_DIR);
       }
     }
+    await writeGeneratedAppSupabaseEnvFile(sandboxHandle, projectSupabaseConnection);
 
     const install = await execInSandbox(sandboxHandle, "pnpm install --prefer-offline", {
       cwd: PROJECT_DIR,
@@ -241,7 +248,9 @@ export async function processAgentRun(
     try {
       queryResult = await runAgentQuery({
         prompt,
-        systemPrompt: buildSystemPrompt(project),
+        systemPrompt: buildSystemPrompt(project, {
+          hasUserSupabaseConnection: Boolean(projectSupabaseConnection),
+        }),
         model: run.model,
         env: resolveProviderEnv(parseModelProvider(run.provider)),
         mcpServer,
@@ -274,6 +283,7 @@ export async function processAgentRun(
         .update(projects)
         .set({ snapshotKey: capture.storageKey, status: "active", updatedAt: new Date() })
         .where(eq(projects.id, project.id));
+      await discoverAndRecordSupabaseMigrations(sandboxHandle, project.id);
     } catch (captureError) {
       console.error(`[worker] failed to capture snapshot for project ${project.id} (run ${runId}):`, captureError);
     }

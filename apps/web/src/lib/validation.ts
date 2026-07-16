@@ -32,3 +32,34 @@ export const answerQuestionInputSchema = z.object({
 });
 
 export type AnswerQuestionInput = z.infer<typeof answerQuestionInputSchema>;
+
+const supabaseProjectUrlSchema = z
+  .string()
+  .trim()
+  .url("Supabase project URL must be a valid URL")
+  .refine((value) => value.startsWith("https://"), "Supabase project URL must use HTTPS");
+
+const postgresConnectionStringSchema = z
+  .string()
+  .trim()
+  .url("Database connection string must be a valid URL")
+  .refine(
+    (value) => value.startsWith("postgresql://") || value.startsWith("postgres://"),
+    "Database connection string must start with postgres:// or postgresql://",
+  );
+
+export const saveProjectSupabaseConnectionInputSchema = z.object({
+  supabaseUrl: supabaseProjectUrlSchema,
+  anonKey: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.string().trim().min(20, "Supabase anon key is required").optional(),
+  ),
+  migrationDatabaseUrl: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    postgresConnectionStringSchema.optional(),
+  ),
+});
+
+export type SaveProjectSupabaseConnectionInput = z.infer<
+  typeof saveProjectSupabaseConnectionInputSchema
+>;

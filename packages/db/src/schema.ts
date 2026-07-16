@@ -69,6 +69,11 @@ export const deploymentStatus = pgEnum("deployment_status", [
   "failed",
 ]);
 
+export const projectSupabaseMigrationStatus = pgEnum(
+  "project_supabase_migration_status",
+  ["pending", "applying", "applied", "failed"],
+);
+
 export const projects = pgTable(
   "projects",
   {
@@ -220,6 +225,60 @@ export const deployments = pgTable(
   ],
 );
 
+export const projectSupabaseConnections = pgTable(
+  "project_supabase_connections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    supabaseUrl: text("supabase_url").notNull(),
+    anonKey: text("anon_key").notNull(),
+    migrationDatabaseUrlEncrypted: text("migration_database_url_encrypted").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("project_supabase_connections_project_id_idx").on(table.projectId),
+  ],
+);
+
+export const projectSupabaseMigrations = pgTable(
+  "project_supabase_migrations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => projectSupabaseConnections.id, { onDelete: "cascade" }),
+    migrationName: text("migration_name").notNull(),
+    checksum: text("checksum").notNull(),
+    sql: text("sql").notNull(),
+    status: projectSupabaseMigrationStatus("status").notNull().default("pending"),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    appliedAt: timestamp("applied_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("project_supabase_migrations_connection_name_idx").on(
+      table.connectionId,
+      table.migrationName,
+    ),
+    index("project_supabase_migrations_project_status_idx").on(
+      table.projectId,
+      table.status,
+    ),
+  ],
+);
+
 export type Project = typeof projects.$inferSelect;
 export type NewProject = typeof projects.$inferInsert;
 
@@ -234,3 +293,11 @@ export type NewRunEvent = typeof runEvents.$inferInsert;
 
 export type Deployment = typeof deployments.$inferSelect;
 export type NewDeployment = typeof deployments.$inferInsert;
+export type ProjectSupabaseConnection =
+  typeof projectSupabaseConnections.$inferSelect;
+export type NewProjectSupabaseConnection =
+  typeof projectSupabaseConnections.$inferInsert;
+export type ProjectSupabaseMigration =
+  typeof projectSupabaseMigrations.$inferSelect;
+export type NewProjectSupabaseMigration =
+  typeof projectSupabaseMigrations.$inferInsert;

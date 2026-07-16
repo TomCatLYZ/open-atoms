@@ -171,6 +171,7 @@ Full reference: see the comments in `.env.example` (repo root) and
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | web | Supabase anon key for the browser-side Supabase Auth client. Public. |
 | `SUPABASE_SERVICE_ROLE_KEY` | web (privileged routes), worker | Server-only. Storage bucket access (snapshots/deployments), never sent to the browser. |
 | `DATABASE_URL` | web, worker, `packages/db` | Postgres connection string (Supabase Session Pooler -- see gotchas above). |
+| `SUPABASE_CONNECTION_ENCRYPTION_KEY` | web, worker, `packages/db` | Server-only secret used to encrypt user-provided Supabase Postgres connection strings for generated-app migrations. |
 | `MODEL_PROVIDER` | worker (and web, to record on new `agent_runs` rows) | `"anthropic"` or `"deepseek"`. Selects the Claude Agent SDK's upstream provider. |
 | `ANTHROPIC_API_KEY` | worker | Required when `MODEL_PROVIDER=anthropic`. |
 | `DEEPSEEK_API_KEY` | worker | Required when `MODEL_PROVIDER=deepseek`. |

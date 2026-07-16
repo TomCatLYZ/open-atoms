@@ -21,6 +21,7 @@
 | [type-safety.md](./type-safety.md)       | Zod schemas, Hono header types                  | Type-related decisions          |
 | [database.md](./database.md)             | Drizzle ORM, edge SQLite, batch operations      | Database operations (Cloudflare Workers projects only) |
 | [postgres-database.md](./postgres-database.md) | Drizzle + node-postgres direct-to-Supabase, unique-slug insert pattern | Database operations (`atoms` MVP project) |
+| [user-owned-supabase.md](./user-owned-supabase.md) | User Supabase data-plane connections, generated-app env injection, and automatic migration contracts | Any work touching user-owned Supabase or generated-app persistence |
 | [public-routes.md](./public-routes.md) | Unauthenticated route conventions: catch-all path-segment validation, error-response hygiene | Any route excluded from `apps/web/src/proxy.ts` auth middleware |
 | [environment.md](./environment.md)       | Environment variables, request context          | Configuration, context patterns |
 | [error-logging.md](./error-logging.md)   | Error handling, logging patterns                | Error handling decisions        |

@@ -32,6 +32,7 @@ import {
 import { readFile } from "node:fs/promises";
 
 import { downloadSandboxDirectory } from "./deployBuild";
+import { buildGeneratedAppSupabaseEnv, loadProjectSupabaseConnection, writeGeneratedAppSupabaseEnvFile } from "./projectSupabase";
 import { markProjectSandboxUsed, resolveSandboxIdleTimeoutMs, tryResumeProjectSandbox } from "./sandboxLifecycle";
 
 /** `pnpm install` precondition timeout, same budget as `processRun.ts`'s. */
@@ -71,6 +72,7 @@ export async function processDeployment(deploymentId: string): Promise<void> {
   if (!project) {
     throw new Error(`projects row not found (project ${deployment.projectId}) for deployment ${deploymentId}`);
   }
+  const projectSupabaseConnection = await loadProjectSupabaseConnection(project.id);
 
   await updateDeployment(deploymentId, { status: "deploying", error: null });
 
@@ -95,6 +97,7 @@ export async function processDeployment(deploymentId: string): Promise<void> {
         await seedSandboxDirectory(sandboxHandle, resolveTemplateSourceDir(), PROJECT_DIR);
       }
     }
+    await writeGeneratedAppSupabaseEnvFile(sandboxHandle, projectSupabaseConnection);
 
     const install = await execInSandbox(sandboxHandle, "pnpm install --prefer-offline", {
       cwd: PROJECT_DIR,
@@ -110,7 +113,7 @@ export async function processDeployment(deploymentId: string): Promise<void> {
     const appBase = `/apps/${project.slug}/`;
     const build = await execInSandbox(sandboxHandle, "pnpm build", {
       cwd: PROJECT_DIR,
-      envs: { APP_BASE: appBase },
+      envs: { APP_BASE: appBase, ...buildGeneratedAppSupabaseEnv(projectSupabaseConnection) },
       timeoutMs: BUILD_TIMEOUT_MS,
     });
     if (build.exitCode !== 0) {

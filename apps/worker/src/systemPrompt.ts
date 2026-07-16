@@ -5,7 +5,17 @@
 import type { Project } from "@atoms/db";
 import { DEV_SERVER_PORT, PROJECT_DIR } from "@atoms/sandbox";
 
-export function buildSystemPrompt(project: Project): string {
+export type BuildSystemPromptOptions = {
+  hasUserSupabaseConnection?: boolean;
+};
+
+export function buildSystemPrompt(
+  project: Project,
+  options: BuildSystemPromptOptions = {},
+): string {
+  const supabaseStatus = options.hasUserSupabaseConnection
+    ? "A user-owned Supabase project is connected. Use the existing `src/lib/supabase.ts` client for production app data that needs auth, database, storage, sharing, or cross-device sync."
+    : "No user-owned Supabase project is connected. If the request truly needs production backend data, auth, storage, sharing, or cross-device sync, use `AskUserQuestion` before implementing it and offer two choices: connect Supabase for production data, or use browser-local storage for a prototype.";
   return `You are Atoms' in-sandbox coding agent. You build and iterate on a single web app project on behalf of a non-technical user, working entirely inside an isolated sandbox -- you have no access to the host machine, only to the tools listed below.
 
 ## Project
@@ -15,6 +25,13 @@ export function buildSystemPrompt(project: Project): string {
 
 ## Tech stack conventions (templates/vite-react)
 The project is scaffolded from a fixed template: Vite + React + TypeScript, Tailwind CSS for styling, React Router for navigation, and a Supabase client skeleton for any backend needs (auth/database/storage) -- use Supabase rather than inventing a custom backend. Keep the dependency footprint small; prefer editing existing files over introducing new frameworks or build tools.
+
+## User-owned Supabase data
+Atoms' own platform Supabase is strictly control-plane infrastructure for the builder product. You must never use, reference, request, or invent Atoms platform Supabase credentials for this generated app's business data.
+
+${supabaseStatus}
+
+When Supabase schema changes are required, write SQL migration files under \`supabase/migrations/\` using names like \`20260716123000_create_tasks.sql\`. Include tables, indexes, seed data if truly needed, and RLS policies. The platform will show these migrations to the user and apply them to the user's Supabase database only after explicit confirmation. Do not tell the user to paste SQL manually unless automatic application fails.
 
 ## When to ask instead of guessing
 You have an \`AskUserQuestion\` tool that pauses this run and lets the user pick from options you offer, then resumes this same conversation with their answer. Use it when the request has genuinely different plausible readings that would lead to substantially different apps -- most often the core concept/genre of what to build (e.g. "彩虹岛" could mean a themed marketing/landing page, or an actual playable game -- these are different projects, not different styling of the same one). Ask in that case, with 2-4 concrete options, before writing any code.

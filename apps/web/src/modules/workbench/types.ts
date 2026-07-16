@@ -1,8 +1,16 @@
-import type { AgentRun, Deployment, Message, Project } from "@atoms/db";
+import type {
+  AgentRun,
+  Deployment,
+  Message,
+  Project,
+  ProjectSupabaseMigration,
+  PublicProjectSupabaseConnection,
+} from "@atoms/db";
 import type { AgentRunStatus, RunEventMessage } from "@atoms/shared";
 import type { MessageWithRun } from "@/lib/workbench";
 
 export type { AgentRun, Deployment, Message, Project };
+export type { ProjectSupabaseMigration, PublicProjectSupabaseConnection };
 export type { MessageWithRun };
 
 export type FileTreeEntry = { path: string; type: "file" | "dir" };
@@ -50,3 +58,23 @@ export type CreateDeploymentResponse =
 
 /** `POST /api/projects/[slug]/runs/[runId]/answer` response (R3, 2026-07-15). */
 export type SubmitAskUserAnswerResponse = { success: true } | { success: false; error: string };
+
+export type GetProjectSupabaseConnectionResponse =
+  | { success: true; connection: PublicProjectSupabaseConnection | null }
+  | { success: false; error: string };
+
+export type SaveProjectSupabaseConnectionResponse =
+  | { success: true; connection: PublicProjectSupabaseConnection }
+  | { success: false; error: string };
+
+export type DeleteProjectSupabaseConnectionResponse =
+  | { success: true }
+  | { success: false; error: string };
+
+export type ListProjectSupabaseMigrationsResponse =
+  | { success: true; migrations: ProjectSupabaseMigration[] }
+  | { success: false; error: string };
+
+export type ApplyProjectSupabaseMigrationResponse =
+  | { success: true; migration: ProjectSupabaseMigration }
+  | { success: false; error: string; migration?: ProjectSupabaseMigration };
