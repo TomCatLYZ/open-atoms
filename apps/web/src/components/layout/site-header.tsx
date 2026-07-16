@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CompassIcon, FolderKanbanIcon, PanelLeftIcon, SparklesIcon } from "lucide-react";
+import { CompassIcon, FolderKanbanIcon, LogInIcon, PanelLeftIcon, SparklesIcon, UserPlusIcon } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { SignOutButton } from "@/components/layout/sign-out-button";
 
@@ -28,7 +28,26 @@ export async function SiteHeader() {
           <FolderKanbanIcon className="size-4 shrink-0" />
           <span className="sidebar-label">My projects</span>
         </Link>
-      ) : null}
+      ) : (
+        <>
+          <Link
+            href="/login"
+            title="Sign in"
+            className="sidebar-nav-link inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <LogInIcon className="size-4 shrink-0" />
+            <span className="sidebar-label">Sign in</span>
+          </Link>
+          <Link
+            href="/register"
+            title="Create account"
+            className="sidebar-nav-link inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            <UserPlusIcon className="size-4 shrink-0" />
+            <span className="sidebar-label">Create account</span>
+          </Link>
+        </>
+      )}
     </nav>
   );
 

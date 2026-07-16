@@ -132,3 +132,14 @@ await updateProjectFileContent(project.id, path, content);
 await updateProjectFileContent(project.id, path, content);
 await db.update(projects).set({ activeSandboxId: null, sandboxLastUsedAt: null });
 ```
+
+## 6. Public-route authentication discovery
+
+Public pages such as `/explore` may be viewed without a Supabase session, but
+their shared navigation must still provide visible `/login` and `/register`
+links to anonymous visitors. `SiteHeader` is the single source of truth for
+this state: render auth actions only when `getUser()` returns no user, and
+render project navigation plus sign-out only when it returns a user. Because
+the header has separate desktop and mobile layouts, component tests must
+assert both copies of each anonymous action and the absence of those actions
+for an authenticated user.
