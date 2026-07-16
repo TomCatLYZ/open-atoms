@@ -278,3 +278,36 @@ Added the GNU AGPL v3 license text, declared AGPL-3.0-only package metadata, and
 ### Next Steps
 
 - None - task complete
+
+
+## Session 9: Add Explore authentication entry
+
+**Date**: 2026-07-16
+**Task**: Add Explore authentication entry
+**Branch**: `main`
+
+### Summary
+
+Added visible sign-in and account-creation navigation for anonymous Explore visitors across desktop and mobile, with authenticated-state regression coverage and a shared navigation convention.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `031d9a4` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete

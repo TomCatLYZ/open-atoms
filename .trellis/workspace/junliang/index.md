@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 8
+- **Total Sessions**: 9
 - **Last Active**: 2026-07-16
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~280 | Active |
+| `journal-1.md` | ~313 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 9 | 2026-07-16 | Add Explore authentication entry | `031d9a4` | `main` |
 | 8 | 2026-07-16 | Add AGPL-3.0 repository license | `2a4aa17` | `master` |
 | 7 | 2026-07-16 | User-owned Supabase connections | `06ecf2d` | `master` |
 | 6 | 2026-07-16 | Modernize workbench and publish discovery | `b13aa32`, `fa99736` | `master` |
