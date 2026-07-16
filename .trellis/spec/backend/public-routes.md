@@ -1,6 +1,14 @@
 # Public (unauthenticated) routes in `apps/web`
 
-> Scope: routes excluded from the platform's auth session middleware (`apps/web/src/proxy.ts`) — currently only `/apps/[slug]/[[...path]]` (design.md D5, published-app serving). Any future public route (e.g. App World in a later phase) must follow the same rules.
+> Scope: routes excluded from the platform's auth session middleware (`apps/web/src/proxy.ts`) — `/` (redirects to Explore), `/apps/[slug]/[[...path]]` (published-app serving), and `/explore` (published-project directory). Any future public route must follow the same rules.
+
+## Convention: public project directories expose projections, never rows
+
+`/explore` may query successfully published projects, but its service must
+select only the presentation fields (`id`, `name`, `slug`, `publishedAt`). Do
+not serialize `ownerId`, `snapshotKey`, active sandbox ids, deployment storage
+prefixes, messages, or run data. A project is eligible only when at least one
+deployment has status `published`.
 
 ## Gotcha: Next.js catch-all segments can smuggle `/` via percent-encoding
 

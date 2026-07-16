@@ -60,3 +60,75 @@ This only fetches the grammar for the language actually being viewed, and never 
 ## 4. Event-stream step-grouping assumption (workbench chat)
 
 `apps/web/src/modules/workbench/lib/group-run-events.ts`'s `groupRunEvents()` pairs each `tool_use` event with the next `tool_result` event **by FIFO queue order**, because `RunEventMessage` payloads carry no shared call-id (see `packages/shared/src/queue.ts`/`types.ts`). This is only correct if a single agent run never has more than one in-flight (unpaired) `tool_use` at a time. Confirmed true today by reading `apps/worker/src/processRun.ts`'s `onToolCall` (awaits `tool_use` then `tool_result` recording sequentially before the next tool call can start) — but `apps/worker/src/runEvents.ts`'s own `createRunEventRecorder` doc comment explicitly anticipates concurrent callers being possible in the future. **If the worker's tool-execution model ever becomes concurrent (parallel tool calls within one turn), this FIFO pairing will silently mis-attach results to the wrong call.** Before changing `processRun.ts`'s tool-dispatch loop to allow concurrency, either add a stable per-call correlation id to the `tool_use`/`tool_result` payloads, or revisit `group-run-events.ts`'s pairing algorithm first.
+
+## 5. Snapshot-backed source editing
+
+### 1. Scope / Trigger
+
+Manual editing in the workbench is a cross-layer operation: browser editor ->
+owner-scoped route -> private snapshot storage -> future worker/deploy sandbox.
+The snapshot tarball is the authoritative source between runs; an active E2B
+sandbox is only a cache and can become stale after a manual edit.
+
+### 2. Signatures
+
+```ts
+PUT /api/projects/[slug]/files/content
+{ path: string; content: string }
+// -> { success: true } | { success: false; error: string }
+
+updateProjectFileContent(projectId, relativePath, content)
+```
+
+### 3. Contracts
+
+* Only the authenticated project owner may call the route.
+* `path` must resolve to an existing regular file within the extracted
+  snapshot. Traversal, directories, symlinks, binary data, and files larger
+  than 500 KB are rejected.
+* The route rejects saves while an agent run is `queued`, `running`, or
+  `waiting_for_input`.
+* After upload, clear `projects.activeSandboxId` and
+  `sandboxLastUsedAt`; the next worker/deploy process must restore the new
+  snapshot rather than resume a stale filesystem.
+
+### 4. Validation & Error Matrix
+
+| Condition | Response |
+| --- | --- |
+| No session | `401 Unauthorized` |
+| Project not owned or absent | `404 Project not found` |
+| Invalid request body | `400 Invalid file update` |
+| Active agent run | `409` with wait-for-run message |
+| Missing snapshot/path | `400` with a generic user-safe message |
+| Non-text, directory, symlink, or oversized file | `400 This file cannot be edited` |
+| Valid idle project edit | `200 { success: true }` and sandbox invalidated |
+
+### 5. Good / Base / Bad Cases
+
+* Good: save `src/main.ts` after a completed run, then start another run; it
+  restores the edited snapshot.
+* Base: a project has no snapshot yet; show a user-safe error rather than
+  creating an arbitrary file tree.
+* Bad: save source while a run owns the sandbox, then let its final snapshot
+  capture overwrite the user change.
+
+### 6. Tests Required
+
+* Component test: select a file, edit text, press Save, and assert the `PUT`
+  body contains the selected path and new content.
+* Route/service test: cover owner authorization, active-run conflict,
+  traversal rejection, missing snapshot, and successful sandbox invalidation.
+* Regression: after a successful save, the next worker/deploy path must not
+  resume the sandbox id captured before the save.
+
+### 7. Wrong vs Correct
+
+```ts
+// Wrong: snapshot changes but a later run resumes stale source.
+await updateProjectFileContent(project.id, path, content);
+
+// Correct: invalidate the reusable sandbox after the authoritative snapshot changes.
+await updateProjectFileContent(project.id, path, content);
+await db.update(projects).set({ activeSandboxId: null, sandboxLastUsedAt: null });
+```
