@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SiteHeader } from "@/components/layout/site-header";
 
@@ -23,13 +23,25 @@ describe("SiteHeader", () => {
     getUser.mockResolvedValue({ data: { user: null } });
   });
 
-  it("shows sign-in and account-creation links to unauthenticated visitors in both navigation layouts", async () => {
+  it("keeps anonymous account actions in the bottom sidebar area and out of primary navigation", async () => {
     render(await SiteHeader());
 
-    expect(screen.getAllByRole("link", { name: "Sign in" })).toHaveLength(2);
-    expect(screen.getAllByRole("link", { name: "Create account" })).toHaveLength(2);
-    expect(screen.getAllByRole("link", { name: "Sign in" })[0]).toHaveAttribute("href", "/login");
-    expect(screen.getAllByRole("link", { name: "Create account" })[0]).toHaveAttribute("href", "/register");
+    for (const navigation of screen.getAllByRole("navigation", { name: "Primary navigation" })) {
+      expect(within(navigation).queryByRole("link", { name: "Sign in" })).not.toBeInTheDocument();
+      expect(within(navigation).queryByRole("link", { name: "Create account" })).not.toBeInTheDocument();
+    }
+
+    const sidebar = screen.getByRole("complementary");
+    const accountActions = within(sidebar).getByRole("group", { name: "Account actions" });
+    expect(within(accountActions).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
+    expect(within(accountActions).getByRole("link", { name: "Create account" })).toHaveAttribute("href", "/register");
+
+    const collapseControl = screen.getByTitle("Toggle sidebar");
+    expect(accountActions.compareDocumentPosition(collapseControl) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+
+    const mobileHeader = screen.getByRole("banner");
+    expect(within(mobileHeader).getByRole("link", { name: "Sign in" })).not.toHaveTextContent("Sign in");
+    expect(within(mobileHeader).getByRole("link", { name: "Create account" })).not.toHaveTextContent("Create account");
   });
 
   it("keeps authenticated navigation free of sign-in and account-creation links", async () => {

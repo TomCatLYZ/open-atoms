@@ -138,8 +138,11 @@ await db.update(projects).set({ activeSandboxId: null, sandboxLastUsedAt: null }
 Public pages such as `/explore` may be viewed without a Supabase session, but
 their shared navigation must still provide visible `/login` and `/register`
 links to anonymous visitors. `SiteHeader` is the single source of truth for
-this state: render auth actions only when `getUser()` returns no user, and
-render project navigation plus sign-out only when it returns a user. Because
-the header has separate desktop and mobile layouts, component tests must
-assert both copies of each anonymous action and the absence of those actions
-for an authenticated user.
+this state: the primary navigation contains only discovery and project links;
+account actions belong in a bottom-anchored desktop sidebar section. Both
+anonymous and authenticated desktop states must keep that account section and
+the collapse control at the lower-left edge. Expanded sidebars may show icon
+and label, while collapsed sidebars and mobile headers use icon-only links
+with `aria-label` and `title` values. Component tests must verify that account
+actions are outside primary navigation, are present in the desktop account
+section, and retain accessible names on mobile.
