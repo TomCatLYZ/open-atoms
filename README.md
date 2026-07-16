@@ -244,3 +244,8 @@ See `prd.md` for the full Requirements/Acceptance Criteria and the explicit
 "Out of Scope" list for this MVP (multi-agent team mode, App World / Remix,
 credit billing, custom domains, SEO/ads tooling, GitHub sync, in-browser code
 editing, etc. -- all deferred to later phases).
+
+## License
+
+This project is licensed under the GNU Affero General Public License v3.0
+only. See [LICENSE](./LICENSE) for the full text.
