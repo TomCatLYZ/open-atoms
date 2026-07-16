@@ -311,3 +311,36 @@ Added visible sign-in and account-creation navigation for anonymous Explore visi
 ### Next Steps
 
 - None - task complete
+
+
+## Session 10: Refine sidebar account action placement
+
+**Date**: 2026-07-16
+**Task**: Refine sidebar account action placement
+**Branch**: `main`
+
+### Summary
+
+Moved anonymous account actions out of primary navigation into a bottom-anchored sidebar section, added compact icon actions for collapsed and mobile layouts, and deployed the update with its database migration.
+
+### Main Changes
+
+(Add details)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `dbed07d` | (see git log) |
+
+### Testing
+
+- [OK] (Add test results)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
