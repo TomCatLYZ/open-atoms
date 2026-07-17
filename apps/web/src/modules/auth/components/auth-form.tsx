@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { Loader2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -93,11 +94,16 @@ export function AuthForm({ mode }: AuthFormProps) {
             <p className="text-sm text-muted-foreground">{infoMessage}</p>
           ) : null}
           <Button type="submit" disabled={isSubmitting} className="w-full">
-            {isSubmitting
-              ? "Please wait…"
-              : isSignUp
-                ? "Sign up"
-                : "Sign in"}
+            {isSubmitting ? (
+              <>
+                <Loader2Icon className="size-4 animate-spin" />
+                {isSignUp ? "Signing up…" : "Signing in…"}
+              </>
+            ) : isSignUp ? (
+              "Sign up"
+            ) : (
+              "Sign in"
+            )}
           </Button>
           <p className="text-center text-sm text-muted-foreground">
             {isSignUp ? (
