@@ -39,9 +39,19 @@ export async function updateSession(
     },
   });
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  let user = null;
+  try {
+    const {
+      data: { user: fetchedUser },
+    } = await supabase.auth.getUser();
+    user = fetchedUser;
+  } catch {
+    // Stale/invalid refresh token cookie (e.g. session revoked or left over
+    // from a different Supabase project). auth-js throws instead of
+    // returning `{ error }` in this case -- treat it as signed out and
+    // clear the cookie so it isn't retried on every subsequent request.
+    await supabase.auth.signOut();
+  }
 
   const isPublicPath = PUBLIC_PATHS.some((path) =>
     request.nextUrl.pathname.startsWith(path),

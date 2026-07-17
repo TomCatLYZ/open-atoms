@@ -21,6 +21,7 @@ export function AuthForm({ mode }: AuthFormProps) {
   const [password, setPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
 
   const isSignUp = mode === "sign-up";
 
@@ -30,9 +31,10 @@ export function AuthForm({ mode }: AuthFormProps) {
     event.preventDefault();
     setIsSubmitting(true);
     setErrorMessage(null);
+    setInfoMessage(null);
 
     const supabase = createClient();
-    const { error } = isSignUp
+    const { data, error } = isSignUp
       ? await supabase.auth.signUp({ email, password })
       : await supabase.auth.signInWithPassword({ email, password });
 
@@ -40,6 +42,13 @@ export function AuthForm({ mode }: AuthFormProps) {
 
     if (error) {
       setErrorMessage(error.message);
+      return;
+    }
+
+    if (isSignUp && !data.session) {
+      setInfoMessage(
+        "Account created. Please check your email to confirm your address before signing in.",
+      );
       return;
     }
 
@@ -79,6 +88,9 @@ export function AuthForm({ mode }: AuthFormProps) {
           </div>
           {errorMessage ? (
             <p className="text-sm text-destructive">{errorMessage}</p>
+          ) : null}
+          {infoMessage ? (
+            <p className="text-sm text-muted-foreground">{infoMessage}</p>
           ) : null}
           <Button type="submit" disabled={isSubmitting} className="w-full">
             {isSubmitting

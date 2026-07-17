@@ -5,9 +5,17 @@ import { SignOutButton } from "@/components/layout/sign-out-button";
 
 export async function SiteHeader() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  let user = null;
+  try {
+    const {
+      data: { user: fetchedUser },
+    } = await supabase.auth.getUser();
+    user = fetchedUser;
+  } catch {
+    // Stale/invalid refresh token cookie -- treat as signed out rather than
+    // crashing the whole layout. Middleware clears the bad cookie.
+    user = null;
+  }
 
   const navigation = (
     <nav className="flex gap-1 md:flex-col" aria-label="Primary navigation">
